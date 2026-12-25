@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   Injectable,
@@ -12,15 +13,22 @@ import {
   AttemptStatus,
 } from './schemas/attempt.schema';
 
+import { FaceIdentityService } from '../face-identity/face-identity.service';
+
 @Injectable()
 export class AttemptsService {
   constructor(
     @InjectModel(Attempt.name)
     private readonly attemptModel: Model<AttemptDocument>,
+
+    private readonly faceIdentityService: FaceIdentityService,
   ) {}
 
   async start(studentId: string, examId: string) {
-    if (!Types.ObjectId.isValid(studentId) || !Types.ObjectId.isValid(examId)) {
+    if (
+      !Types.ObjectId.isValid(studentId) ||
+      !Types.ObjectId.isValid(examId)
+    ) {
       throw new BadRequestException('Invalid student or exam ID');
     }
 
@@ -30,9 +38,16 @@ export class AttemptsService {
       status: AttemptStatus.IN_PROGRESS,
     });
 
+    // Allow the same student to resume an already-authorized attempt.
     if (existingAttempt) {
       return existingAttempt;
     }
+
+    // New attempts require an unused, unexpired face verification.
+    await this.faceIdentityService.consumeVerification(
+      studentId,
+      examId,
+    );
 
     return this.attemptModel.create({
       studentId: new Types.ObjectId(studentId),

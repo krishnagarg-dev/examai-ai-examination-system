@@ -1,3 +1,7 @@
+import * as dns from 'node:dns';
+
+dns.setServers(['8.8.8.8', '8.8.4.4']);
+
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -10,6 +14,7 @@ import { ExamsModule } from './exams/exams.module';
 import { AttemptsModule } from './attempts/attempts.module';
 import { ProctoringModule } from './proctoring/proctoring.module';
 import { AiModule } from './ai/ai.module';
+import { FaceIdentityModule } from './face-identity/face-identity.module';
 
 @Module({
   imports: [
@@ -30,6 +35,7 @@ import { AiModule } from './ai/ai.module';
     AttemptsModule,
     ProctoringModule,
     AiModule,
+    FaceIdentityModule,
   ],
 
   controllers: [AppController],
