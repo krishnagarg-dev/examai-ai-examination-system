@@ -1,8 +1,8 @@
 # ExamAI – AI-Powered Secure Proctored Examination System
 
-**An AI-powered online examination platform combining secure assessment workflows, facial identity verification, and intelligent remote proctoring.**
+An AI-powered online examination platform combining secure assessment workflows, facial identity verification, and intelligent remote proctoring.
 
-ExamAI is an MCA major project designed to improve the security, reliability, and accessibility of online examinations. The platform integrates examination management, AI-assisted proctoring, computer vision, and facial identity verification into a unified examination system.
+ExamAI is an MCA major project designed to improve the security, reliability, and accessibility of online examinations. It integrates examination management, question banks, computer vision, facial identity verification, and remote proctoring into a unified platform.
 
 ---
 
@@ -15,54 +15,70 @@ ExamAI is an MCA major project designed to improve the security, reliability, an
 5. [Project Structure](#project-structure)
 6. [Application Workflow](#application-workflow)
 7. [Installation and Setup](#installation-and-setup)
-8. [API Reference](#api-reference)
-9. [Security Considerations](#security-considerations)
-10. [Sustainable Development Goals](#sustainable-development-goals)
-11. [Project Team](#project-team)
-12. [Project Status](#project-status)
+8. [Running the Application](#running-the-application)
+9. [API Reference](#api-reference)
+10. [Security and Privacy](#security-and-privacy)
+11. [Sustainable Development Goals](#sustainable-development-goals)
+12. [Project Team](#project-team)
+13. [Project Status](#project-status)
 
 ---
 
-## Project Overview
+## 1. Project Overview
 
 Traditional online examinations face challenges involving candidate authentication, examination integrity, suspicious activities, and remote supervision.
 
 ExamAI addresses these challenges through:
 
-- Role-based examination workflows.
-- AI-assisted examination management.
+- Role-based access for students, teachers, and administrators.
+- Examination creation and management.
+- Question bank and question selection.
 - Facial identity enrollment and verification.
-- Computer vision-based proctoring.
-- Real-time monitoring and violation recording.
-- Secure communication between application services.
+- AI-assisted examination proctoring.
+- Camera and microphone readiness checks.
+- Browser tab-switch and fullscreen monitoring.
+- Examination attempt and result management.
+- Proctoring violation recording and review.
 
 The system follows a modular architecture consisting of a Next.js frontend, NestJS backend, MongoDB database, and an independent Python-based AI service.
 
-## Key Features
+## 2. Key Features
 
-### 1. Student Module
+### Student Module
 - Student registration and authentication.
-- View available examinations.
+- View available and published examinations.
 - Pre-examination verification.
-- Timed online examinations.
-- Answer submission and examination tracking.
+- Face identity verification before examination.
+- Timed online examination interface.
+- Answer submission and attempt tracking.
+- Examination result access.
 
-### 2. Faculty Module
-- Create and manage examinations.
-- Configure examination settings.
-- Generate questions through AI services.
-- Manage examination workflows.
+### Teacher Module
+- Teacher dashboard.
+- Create, configure, and manage examinations.
+- Select questions manually from the question bank.
+- Configure marks and examination duration.
+- Save examinations as drafts or publish them.
+- Manage questions and students.
+- Review examination results and proctoring activity.
 
-### 3. AI-Powered Proctoring
-- Face presence and multiple-face detection.
+### Administrator Module
+- Administrative dashboard.
+- Teacher and student management.
+- User administration.
+- Platform-level management workflows.
+
+### AI-Powered Proctoring
+- Face presence detection.
+- Multiple-face detection.
 - Face positioning and visibility checks.
 - Mobile phone and suspicious object detection.
 - Browser tab-switch monitoring.
 - Fullscreen-exit monitoring.
 - Proctoring violation recording.
-- Real-time proctoring events through WebSockets.
+- Real-time proctoring communication.
 
-### 4. Face Identity Verification
+### Face Identity Verification
 - Student face enrollment.
 - Facial feature extraction using InsightFace.
 - 512-dimensional facial embeddings.
@@ -70,7 +86,7 @@ The system follows a modular architecture consisting of a Next.js frontend, Nest
 - Face similarity verification.
 - Short-lived, single-use examination verification tokens.
 
-### 5. AI Service
+### AI Service
 - Independent Python-based FastAPI service.
 - InsightFace-based facial feature extraction.
 - OpenCV-based image processing.
@@ -79,26 +95,29 @@ The system follows a modular architecture consisting of a Next.js frontend, Nest
 
 ---
 
-## System Architecture
+## 3. System Architecture
 
 ```text
-                 STUDENT / FACULTY / ADMIN
-                            |
-                            v
-                  NEXT.JS FRONTEND
-                 React + TypeScript
-                            |
-                            v
-                   NESTJS BACKEND
+             STUDENT / TEACHER / ADMIN
+                        |
+                        v
+                 NEXT.JS FRONTEND
+                React + TypeScript
+                        |
+                        v
+                  NESTJS BACKEND
                   REST API + JWT
-                     /       \
-                    /         \
-                   v           v
-             MONGODB ATLAS   FASTAPI AI SERVICE
+                   /          \
+                  /            \
+                 v              v
+           MONGODB ATLAS    FASTAPI AI SERVICE
                                   |
-                           INSIGHTFACE / OPENCV
+                                  v
+                           INSIGHTFACE
+                             OPENCV
                                   |
-                           FACE VERIFICATION
+                                  v
+                         FACE VERIFICATION
 ```
 
 ### Architecture Components
@@ -111,7 +130,9 @@ The system follows a modular architecture consisting of a Next.js frontend, Nest
 | AI Service | Facial feature extraction and AI processing |
 | WebSockets | Real-time proctoring communication |
 
-## Technology Stack
+---
+
+## 4. Technology Stack
 
 | Layer | Technologies |
 |---|---|
@@ -128,13 +149,17 @@ The system follows a modular architecture consisting of a Next.js frontend, Nest
 
 ---
 
-## Project Structure
+## 5. Project Structure
 
 ```text
-Ai-powered-examination-system/
+examai-ai-examination-system/
 │
 ├── frontend/
 │   ├── app/
+│   │   ├── admin/
+│   │   ├── api/
+│   │   ├── student/
+│   │   └── teacher/
 │   ├── components/
 │   ├── context/
 │   ├── features/
@@ -149,7 +174,9 @@ Ai-powered-examination-system/
 │   │   ├── auth/
 │   │   ├── users/
 │   │   ├── exams/
+│   │   ├── questions/
 │   │   ├── attempts/
+│   │   ├── results/
 │   │   ├── proctoring/
 │   │   ├── face-identity/
 │   │   ├── ai/
@@ -164,33 +191,39 @@ Ai-powered-examination-system/
 └── .gitignore
 ```
 
-## Application Workflow
+---
 
-1. The student logs into the examination platform.
-2. The student views and selects an available examination.
-3. Pre-examination checks are completed.
-4. The student's face identity is enrolled if enrollment has not already been completed.
-5. Face verification compares the camera image with the enrolled facial identity.
-6. The backend validates the verification authorization.
-7. A new examination attempt is created.
-8. The student completes the timed examination.
-9. Proctoring services monitor examination activity and record suspicious events.
-10. Authorized faculty can review the recorded proctoring events.
+## 6. Application Workflow
+
+1. The user logs into the platform.
+2. The system provides role-specific access to students, teachers, and administrators.
+3. Teachers create examinations and configure examination settings.
+4. Teachers select questions, assign marks, and publish examinations.
+5. Students view available published examinations.
+6. Students complete pre-examination camera and microphone checks.
+7. Students enroll their facial identity if enrollment has not already been completed.
+8. Face verification compares the camera image with the registered facial identity.
+9. The backend validates examination verification authorization.
+10. An examination attempt is created.
+11. Students complete the timed examination.
+12. Proctoring services monitor examination activity and record suspicious events.
+13. Examination responses are submitted for evaluation.
+14. Authorized teachers can review results and recorded proctoring events.
 
 ---
 
-## Installation and Setup
+## 7. Installation and Setup
 
 ### Prerequisites
 
-Ensure the following tools are installed:
+Install the following:
 
 - Node.js and npm
 - Python 3.12
 - MongoDB Atlas account or compatible MongoDB deployment
 - Git
 
-### 1. Clone the Repository
+### Step 1: Clone Repository
 
 ```bash
 git clone https://github.com/krishnagarg-dev/examai-ai-examination-system.git
@@ -198,28 +231,30 @@ git clone https://github.com/krishnagarg-dev/examai-ai-examination-system.git
 cd examai-ai-examination-system
 ```
 
-### 2. Frontend Setup
+### Step 2: Frontend Setup
 
 ```bash
 cd frontend
 npm install
 ```
 
-Configure the required frontend environment variables in:
+Create the environment file:
 
 ```text
 frontend/.env.local
 ```
 
-Start the development server:
+Configure the required frontend environment variables according to the application's API configuration.
+
+Start the frontend:
 
 ```bash
 npm run dev
 ```
 
-Frontend: `http://localhost:3000`
+Frontend URL: `http://localhost:3000`
 
-### 3. Backend Setup
+### Step 3: Backend Setup
 
 Open a separate terminal:
 
@@ -228,13 +263,13 @@ cd backend
 npm install
 ```
 
-Create the environment file:
+Create:
 
 ```text
 backend/.env
 ```
 
-Configure the following variables:
+Configure:
 
 ```env
 MONGODB_URI=your_mongodb_connection_string
@@ -244,11 +279,11 @@ AI_SERVICE_API_KEY=your_ai_service_api_key
 FACE_ENCRYPTION_KEY=your_64_character_hex_encryption_key
 ```
 
-**Important configuration requirements:**
+Configuration:
 
 - `MONGODB_URI`: MongoDB connection string.
-- `JWT_SECRET`: Secure authentication secret.
-- `AI_SERVICE_URL`: URL of the running AI service.
+- `JWT_SECRET`: Authentication secret.
+- `AI_SERVICE_URL`: Running AI service URL.
 - `AI_SERVICE_API_KEY`: Shared authentication key for backend-to-AI-service communication.
 - `FACE_ENCRYPTION_KEY`: A 64-character hexadecimal key representing 32 bytes.
 
@@ -258,9 +293,9 @@ Start the backend:
 npm run start:dev
 ```
 
-Backend: `http://localhost:5000`
+Backend URL: `http://localhost:5000`
 
-### 4. AI Service Setup
+### Step 4: AI Service Setup
 
 Open another terminal from the project root:
 
@@ -268,7 +303,7 @@ Open another terminal from the project root:
 cd ai-service
 ```
 
-Create a Python virtual environment:
+Create a virtual environment:
 
 ```bash
 python -m venv venv
@@ -306,7 +341,7 @@ Start the AI service:
 python -m uvicorn main:app --host 127.0.0.1 --port 8001
 ```
 
-AI Service: `http://127.0.0.1:8001`
+AI Service URL: `http://127.0.0.1:8001`
 
 Health check:
 
@@ -316,11 +351,23 @@ GET /health
 
 ---
 
-## API Reference
+## 8. Running the Application
+
+Run all three services simultaneously in separate terminals.
+
+| Service | Port | Start Command |
+|---|---:|---|
+| Frontend | 3000 | `npm run dev` |
+| Backend | 5000 | `npm run start:dev` |
+| AI Service | 8001 | `python -m uvicorn main:app --host 127.0.0.1 --port 8001` |
+
+Ensure that the MongoDB connection and environment variables are configured before starting the services.
+
+---
+
+## 9. API Reference
 
 ### Backend – Face Identity API
-
-The following authenticated endpoints are implemented:
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -341,38 +388,29 @@ Both endpoints require an authenticated student session and camera frame data.
 
 ---
 
-## Running All Services
-
-Run all three services simultaneously in separate terminals.
-
-| Service | Port | Start Command |
-|---|---:|---|
-| Frontend | 3000 | `npm run dev` |
-| Backend | 5000 | `npm run start:dev` |
-| AI Service | 8001 | `python -m uvicorn main:app --host 127.0.0.1 --port 8001` |
-
-## Security Considerations
+## 10. Security and Privacy
 
 ExamAI incorporates several security mechanisms:
 
 - Authentication-protected backend endpoints.
+- Role-based access control.
 - Encrypted storage of enrolled facial embeddings using AES-256-GCM.
 - Short-lived, single-use face verification authorization.
 - API key protection for AI service communication.
 - Environment variables excluded from version control.
 - Server-side validation of examination authorization.
 
-**Important limitations:**
+### Important Limitations
 
-Facial recognition verifies identity similarity; it does not independently establish that a camera image is live. The current implementation should not be considered fully resistant to photograph or screen-replay attacks.
+Facial recognition verifies identity similarity; it does not independently establish that a camera image is live. The system should not be considered fully resistant to photograph or screen-replay attacks unless additional liveness detection is implemented and validated.
 
-Similarly, AI-generated proctoring events should be reviewed by authorized faculty and should not automatically be treated as conclusive proof of misconduct.
+AI-generated proctoring events should be reviewed by authorized faculty and should not automatically be treated as conclusive proof of misconduct.
 
-Pretrained InsightFace model weights may have separate licensing restrictions. Their permitted use should be checked before any commercial deployment.
+Pretrained InsightFace model weights may have separate licensing restrictions. Their permitted use should be checked before commercial deployment.
 
 ---
 
-## Sustainable Development Goals
+## 11. Sustainable Development Goals
 
 This project supports the following United Nations Sustainable Development Goals:
 
@@ -381,7 +419,7 @@ This project supports the following United Nations Sustainable Development Goals
 
 ---
 
-## Project Team
+## 12. Project Team
 
 | Name | Roll Number | Responsibility |
 |---|---|---|
@@ -393,11 +431,13 @@ This project supports the following United Nations Sustainable Development Goals
 
 ---
 
-## Project Status
+## 13. Project Status
 
 **MCA Major Project – Under Development**
 
 ExamAI is being developed as an integrated AI-powered examination and remote proctoring platform.
+
+The project combines examination management, facial identity verification, computer vision, and AI-assisted monitoring to improve the reliability of digital assessments.
 
 ---
 
