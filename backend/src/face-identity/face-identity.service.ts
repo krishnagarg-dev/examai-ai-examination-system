@@ -113,6 +113,25 @@ export class FaceIdentityService {
     }
   }
 
+
+async getEnrollmentStatus(studentId: string) {
+  if (!Types.ObjectId.isValid(studentId)) {
+    throw new BadRequestException('Invalid student ID');
+  }
+
+  const enrollment = await this.enrollmentModel.exists({
+    studentId: new Types.ObjectId(studentId),
+  });
+
+  return {
+    registered: Boolean(enrollment),
+    message: enrollment
+      ? 'Face is already registered'
+      : 'Face registration required',
+  };
+}
+
+
   async enroll(studentId: string, frameData: string) {
     if (!Types.ObjectId.isValid(studentId)) {
       throw new BadRequestException('Invalid student ID');

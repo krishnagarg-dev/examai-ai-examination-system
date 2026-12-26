@@ -7,6 +7,26 @@ export enum UserRole {
   TEACHER = 'teacher',
 }
 
+export enum UserAccountStatus {
+  ACTIVE = 'active',
+  INACTIVE = 'inactive',
+}
+
+@Schema({ _id: false })
+export class UserPreferences {
+  @Prop({ type: Boolean, default: true })
+  emailNotifications: boolean;
+
+  @Prop({ type: Boolean, default: true })
+  examReminders: boolean;
+
+  @Prop({ type: Boolean, default: false })
+  soundAlerts: boolean;
+}
+
+export const UserPreferencesSchema =
+  SchemaFactory.createForClass(UserPreferences);
+
 export type UserDocument = HydratedDocument<User>;
 
 @Schema({
@@ -39,6 +59,37 @@ export class User {
     default: UserRole.STUDENT,
   })
   role: UserRole;
+
+  @Prop({
+    type: String,
+    trim: true,
+    unique: true,
+    sparse: true,
+  })
+  rollNo?: string;
+
+  @Prop({
+    type: String,
+    trim: true,
+  })
+  course?: string;
+
+  @Prop({
+    type: String,
+    enum: UserAccountStatus,
+    default: UserAccountStatus.ACTIVE,
+  })
+  status: UserAccountStatus;
+
+  @Prop({
+    type: UserPreferencesSchema,
+    default: () => ({}),
+  })
+  preferences: UserPreferences;
+
+  // Automatically maintained by Mongoose because timestamps: true is enabled.
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

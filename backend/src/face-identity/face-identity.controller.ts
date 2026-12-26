@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   ForbiddenException,
+  Get,
   HttpCode,
   HttpStatus,
   Post,
@@ -22,6 +23,20 @@ export class FaceIdentityController {
   constructor(
     private readonly faceIdentityService: FaceIdentityService,
   ) {}
+
+  @Get('status')
+  @HttpCode(HttpStatus.OK)
+  async getStatus(
+    @CurrentUser() user: { id: string; role: string },
+  ) {
+    if (user.role !== 'student') {
+      throw new ForbiddenException(
+        'Only students can use face identity verification',
+      );
+    }
+
+    return this.faceIdentityService.getEnrollmentStatus(user.id);
+  }
 
   @Post('enroll')
   @HttpCode(HttpStatus.CREATED)

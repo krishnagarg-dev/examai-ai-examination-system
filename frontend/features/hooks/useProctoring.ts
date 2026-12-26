@@ -64,6 +64,10 @@ export function useProctoring(
   const detectingRef =
     useRef(false);
 
+  // Invalidates any in-flight inference when the camera is stopped.
+  const processingVersionRef =
+    useRef(0);
+
   const mountedRef =
     useRef(true);
 
@@ -149,6 +153,11 @@ export function useProctoring(
   // -----------------------------------------
 
   const stop = useCallback(() => {
+    // Prevent an awaited object-detection frame from using a disposed
+    // MediaPipe landmarker after submission or unmount.
+    processingVersionRef.current += 1;
+    detectingRef.current = false;
+
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -342,9 +351,17 @@ export function useProctoring(
       }
 
       const video = videoRef.current;
+      const detector = detectorRef.current;
+      const landmarker = landmarkerRef.current;
+      const stream = streamRef.current;
+      const processingVersion = processingVersionRef.current;
 
       if (
         !video ||
+        !detector ||
+        !landmarker ||
+        !stream ||
+        !stream.active ||
         video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
         video.videoWidth === 0 ||
         video.videoHeight === 0
@@ -368,9 +385,25 @@ export function useProctoring(
         // =====================================
 
         const detected =
-          await detectorRef.current.detect(
-            video,
-          );
+          await detector.detect(video);
+
+        // getUserMedia/video can be stopped or replaced while COCO-SSD is
+        // awaiting inference. Never pass that stale frame to MediaPipe.
+        if (
+          !mountedRef.current ||
+          processingVersionRef.current !== processingVersion ||
+          videoRef.current !== video ||
+          streamRef.current !== stream ||
+          !stream.active ||
+          detectorRef.current !== detector ||
+          landmarkerRef.current !== landmarker ||
+          video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+          video.videoWidth === 0 ||
+          video.videoHeight === 0 ||
+          terminatedRef.current
+        ) {
+          return;
+        }
 
         const nextObjects: DetectedObject[] = [];
 
@@ -465,8 +498,19 @@ export function useProctoring(
         // MEDIAPIPE FACE DETECTION
         // =====================================
 
+        // Recheck immediately before the synchronous MediaPipe call.
+        if (
+          processingVersionRef.current !== processingVersion ||
+          videoRef.current !== video ||
+          landmarkerRef.current !== landmarker ||
+          !stream.active ||
+          video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+        ) {
+          return;
+        }
+
         const result =
-          landmarkerRef.current.detectForVideo(
+          landmarker.detectForVideo(
             video,
             performance.now(),
           );
@@ -669,6 +713,14 @@ export function useProctoring(
           }
         }
       } catch (error) {
+        // Ignore errors from a frame invalidated by stop/unmount.
+        if (
+          processingVersionRef.current !== processingVersion ||
+          !mountedRef.current
+        ) {
+          return;
+        }
+
         console.error("[ExamAI] Frame processing error:", error);
 
         // Never leave stale "Face detected" UI after an inference failure.
@@ -701,294 +753,113 @@ export function useProctoring(
   }, [stop]);
 
   // -----------------------------------------
-  // CAMERA + MODELS
+  // CAMERA + MODELS INITIALIZATION
   // -----------------------------------------
 
-
   useEffect(() => {
-  const video = videoRef.current;
-
-  if (!video || !cameraStream) {
-    return;
-  }
-
-  video.srcObject = cameraStream;
-  video.autoplay = true;
-  video.muted = true;
-  video.playsInline = true;
-
-  const startPreview = async () => {
-    try {
-      if (video.srcObject !== cameraStream) {
-        video.srcObject = cameraStream;
-      }
-
-      await video.play();
-
-      console.log("[ExamAI] LIVE VIDEO STARTED", {
-        streamActive: cameraStream.active,
-        videoTracks:
-          cameraStream.getVideoTracks().length,
-        trackState:
-          cameraStream.getVideoTracks()[0]?.readyState,
-        videoWidth: video.videoWidth,
-        videoHeight: video.videoHeight,
-        paused: video.paused,
-      });
-    } catch (error) {
-      console.error(
-        "[ExamAI] LIVE VIDEO PLAY ERROR:",
-        error,
-      );
-    }
-  };
-
-  void startPreview();
-}, [cameraStream, videoRef]);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
+    if (!enabled) return;
 
     let cancelled = false;
+    let localStream: MediaStream | null = null;
 
-    const initialize =
-      async () => {
-        // -----------------------------------
-        // CAMERA
-        // -----------------------------------
+    const initialize = async () => {
+      try {
+        setCameraError("");
+        setFaceStatus("Starting camera...");
+        setObjectStatus("Waiting for AI...");
 
-        try {
-          setCameraError("");
-
-          setFaceStatus(
-            "Starting camera...",
+        if (
+          !navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia
+        ) {
+          throw new Error(
+            "Camera access is not supported by this browser."
           );
+        }
 
-          setObjectStatus(
-            "Waiting for AI...",
-          );
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: {
+              ideal: PROCTORING_CONFIG.camera.width,
+            },
+            height: {
+              ideal: PROCTORING_CONFIG.camera.height,
+            },
+            facingMode: "user",
+          },
+          audio: false,
+        });
 
-          if (
-            !navigator.mediaDevices ||
-            !navigator.mediaDevices
-              .getUserMedia
-          ) {
-            throw new Error(
-              "Camera access is not supported by this browser.",
-            );
-          }
-
-          const stream =
-            await navigator.mediaDevices
-              .getUserMedia({
-                video: {
-                  width: {
-                    ideal:
-                      PROCTORING_CONFIG
-                        .camera.width,
-                  },
-
-                  height: {
-                    ideal:
-                      PROCTORING_CONFIG
-                        .camera.height,
-                  },
-
-                  facingMode: "user",
-                },
-
-                audio: false,
-              });
-
-          if (cancelled) {
-            stream
-              .getTracks()
-              .forEach(
-                (track) =>
-                  track.stop(),
-              );
-
-            return;
-          }
-
-          streamRef.current = stream;
-          setCameraStream(stream);
-
-          // ---------------------------------
-          // ATTACH STREAM TO VIDEO
-          // ---------------------------------
-
-          const video =
-            videoRef.current;
-
-          streamRef.current = stream;
-          setCameraStream(stream);
-          setCameraActive(true);
-
-
-          setCameraActive(
-            true,
-          );
-
-          console.log(
-            "[ExamAI] Camera connected",
-          );
-        } catch (error) {
-          console.error(
-            "[ExamAI] CAMERA ERROR:",
-            error,
-          );
-
-          setCameraError(
-            error instanceof Error
-              ? error.message
-              : "Unable to access camera.",
-          );
-
-          setCameraActive(
-            false,
-          );
-
+        if (cancelled) {
+          localStream.getTracks().forEach((track) => track.stop());
           return;
         }
 
-        // -----------------------------------
-        // AI MODELS
-        // -----------------------------------
+        streamRef.current = localStream;
+        setCameraStream(localStream);
+        setCameraActive(true);
 
-        try {
-          setFaceStatus(
-            "Loading Face AI...",
-          );
+        console.log("[ExamAI] Camera connected", {
+          active: localStream.active,
+          videoTracks: localStream.getVideoTracks().length,
+          trackState: localStream.getVideoTracks()[0]?.readyState,
+        });
+      } catch (error) {
+        if (cancelled) return;
 
-          setObjectStatus(
-            "Loading Object AI...",
-          );
+        console.error("[ExamAI] CAMERA ERROR:", error);
+        setCameraError(
+          error instanceof Error
+            ? error.message
+            : "Unable to access camera."
+        );
+        setCameraActive(false);
+        return;
+      }
 
-          const models =
-            await loadProctoringModels();
+      try {
+        setFaceStatus("Loading Face AI...");
+        setObjectStatus("Loading Object AI...");
 
-          if (cancelled) {
-            return;
-          }
+        const models = await loadProctoringModels();
 
-          detectorRef.current =
-            models.objectDetector;
+        if (cancelled) return;
 
-          landmarkerRef.current =
-            models.faceLandmarker;
+        detectorRef.current = models.objectDetector;
+        landmarkerRef.current = models.faceLandmarker;
 
-          setModelsReady(
-            true,
-          );
+        setModelsReady(true);
+        setFaceStatus("Face AI ready");
+        setObjectStatus("Object AI ready");
 
-          setFaceStatus(
-            "Face AI ready",
-          );
+        console.log("[ExamAI] All AI models initialized successfully");
+      } catch (error) {
+        if (cancelled) return;
 
-          setObjectStatus(
-            "Object AI ready",
-          );
-        } catch (error) {
-          console.error(
-            "[ExamAI] AI MODEL ERROR:",
-            error,
-          );
-
-          setFaceStatus(
-            error instanceof Error
-              ? `Face AI error: ${error.message}`
-              : "Face AI failed to load",
-          );
-
-          setObjectStatus(
-            "Object AI failed to load",
-          );
-        }
-      };
+        console.error("[ExamAI] AI MODEL ERROR:", error);
+        setFaceStatus(
+          error instanceof Error
+            ? `Face AI error: ${error.message}`
+            : "Face AI failed to load"
+        );
+        setObjectStatus("Object AI failed to load");
+      }
+    };
 
     void initialize();
 
     return () => {
       cancelled = true;
+
+      if (localStream) {
+        localStream.getTracks().forEach((track) => track.stop());
+      }
+
+      if (streamRef.current === localStream) {
+        streamRef.current = null;
+      }
     };
-  }, [
-    enabled,
-    videoRef,
-  ]);
-
-  // -----------------------------------------
-  // RE-ATTACH CAMERA STREAM REACTIVELY
-  // -----------------------------------------
-
-  useEffect(() => {
-    if (!cameraStream) {
-      return;
-    }
-
-    const video =
-      videoRef.current;
-
-    if (!video) {
-      return;
-    }
-
-    video.srcObject =
-      cameraStream;
-
-    video.autoplay = true;
-    video.muted = true;
-    video.playsInline = true;
-
-    const playStream =
-      async () => {
-        try {
-          if (
-            video.srcObject !==
-            cameraStream
-          ) {
-            video.srcObject =
-              cameraStream;
-          }
-
-          await video.play();
-
-          console.log(
-            "[ExamAI] Live camera preview started",
-            {
-              streamActive:
-                cameraStream.active,
-
-              videoWidth:
-                video.videoWidth,
-
-              videoHeight:
-                video.videoHeight,
-
-              readyState:
-                video.readyState,
-            },
-          );
-        } catch (error) {
-          console.error(
-            "[ExamAI] Preview playback error:",
-            error,
-          );
-        }
-      };
-
-    void playStream();
-
-    return () => {
-      // Do not stop camera here.
-      // stop() owns stream cleanup.
-    };
-  }, [
-    cameraStream,
-    videoRef,
-  ]);
+  }, [enabled]);
 
   // -----------------------------------------
   // CONTINUOUS DETECTION LOOP

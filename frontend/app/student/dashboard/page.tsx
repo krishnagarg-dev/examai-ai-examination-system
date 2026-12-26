@@ -35,29 +35,13 @@ type DashboardExam = {
   status: string;
 };
 
-const recentResults = [
-  {
-    subject: "Data Structures & Algorithms",
-    code: "MCA-301",
-    marks: "86/100",
-    percentage: "86%",
-    status: "Passed",
-  },
-  {
-    subject: "Computer Networks",
-    code: "MCA-304",
-    marks: "78/100",
-    percentage: "78%",
-    status: "Passed",
-  },
-];
-
 export default function StudentDashboard() {
   const pathname = usePathname();
   const router = useRouter();
 
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [userName, setUserName] = useState("Krishna");
+  const [userName, setUserName] = useState("Student");
+  const [studentId, setStudentId] = useState("Not available");
   const [exams, setExams] = useState<DashboardExam[]>([]);
   const [now, setNow] = useState(() => new Date());
 
@@ -83,6 +67,14 @@ export default function StudentDashboard() {
         }
 
         setUserName(data.user?.name || "Student");
+        const actualStudentId =
+          data.user?.studentId ||
+          data.user?.collegeId ||
+          data.user?.rollNumber ||
+          data.user?.registrationNumber ||
+          data.user?.id ||
+          data.user?._id;
+        setStudentId(actualStudentId ? String(actualStudentId) : "Not available");
         setIsCheckingAuth(false);
       } catch {
         router.replace("/student/login");
@@ -314,7 +306,7 @@ export default function StudentDashboard() {
                 </p>
 
                 <p className="mt-[2px] text-[14px] font-semibold text-[#263446]">
-                  MCA2025-101
+                  {studentId}
                 </p>
               </div>
 
@@ -358,12 +350,10 @@ export default function StudentDashboard() {
                 Completed Exams
               </p>
 
-              <h2 className="mt-[12px] text-[30px] font-bold">
-                8
-              </h2>
+              <h2 className="mt-[12px] text-[30px] font-bold">—</h2>
 
-              <p className="mt-[8px] text-[12px] text-[#63a8b9]">
-                This semester
+              <p className="mt-[8px] text-[12px] text-[#8b94a3]">
+                Attempt history not connected yet
               </p>
             </div>
 
@@ -372,12 +362,10 @@ export default function StudentDashboard() {
                 Average Score
               </p>
 
-              <h2 className="mt-[12px] text-[30px] font-bold">
-                82%
-              </h2>
+              <h2 className="mt-[12px] text-[30px] font-bold">—</h2>
 
-              <p className="mt-[8px] text-[12px] text-[#63a8b9]">
-                Good performance
+              <p className="mt-[8px] text-[12px] text-[#8b94a3]">
+                No evaluated results available
               </p>
             </div>
 
@@ -386,12 +374,10 @@ export default function StudentDashboard() {
                 Attendance
               </p>
 
-              <h2 className="mt-[12px] text-[30px] font-bold">
-                94%
-              </h2>
+              <h2 className="mt-[12px] text-[30px] font-bold">—</h2>
 
-              <p className="mt-[8px] text-[12px] text-[#63a8b9]">
-                Excellent record
+              <p className="mt-[8px] text-[12px] text-[#8b94a3]">
+                Attendance data is not connected
               </p>
             </div>
           </div>
@@ -516,39 +502,13 @@ export default function StudentDashboard() {
                 </Link>
               </div>
 
-              <div className="space-y-[18px]">
-                {recentResults.map((result) => (
-                  <div
-                    key={result.code}
-                    className="border-b border-[#eef0f4] pb-[16px] last:border-0"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h3 className="text-[14px] font-semibold">
-                          {result.subject}
-                        </h3>
-
-                        <p className="mt-[5px] text-[12px] text-[#8b94a3]">
-                          {result.code}
-                        </p>
-                      </div>
-
-                      <span className="text-[18px] font-bold text-[#63a8b9]">
-                        {result.percentage}
-                      </span>
-                    </div>
-
-                    <div className="mt-[10px] flex items-center justify-between">
-                      <span className="text-[12px] text-[#8b94a3]">
-                        {result.marks}
-                      </span>
-
-                      <span className="rounded-full bg-[#edf8f2] px-[10px] py-[4px] text-[10px] font-semibold text-[#4e9b6b]">
-                        {result.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+              <div className="py-[22px] text-center">
+                <p className="text-[13px] font-medium text-[#667386]">
+                  No verified results to display
+                </p>
+                <p className="mt-[5px] text-[12px] text-[#8b94a3]">
+                  Your evaluated examination results will appear here.
+                </p>
               </div>
             </div>
           </div>

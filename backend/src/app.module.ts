@@ -1,3 +1,4 @@
+
 import * as dns from 'node:dns';
 
 dns.setServers(['8.8.8.8', '8.8.4.4']);
@@ -11,10 +12,13 @@ import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { ExamsModule } from './exams/exams.module';
+import { QuestionsModule } from './questions/questions.module';
 import { AttemptsModule } from './attempts/attempts.module';
 import { ProctoringModule } from './proctoring/proctoring.module';
 import { AiModule } from './ai/ai.module';
 import { FaceIdentityModule } from './face-identity/face-identity.module';
+import { ResultsModule } from './results/results.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -32,10 +36,13 @@ import { FaceIdentityModule } from './face-identity/face-identity.module';
     UsersModule,
     AuthModule,
     ExamsModule,
+    QuestionsModule,
     AttemptsModule,
     ProctoringModule,
     AiModule,
     FaceIdentityModule,
+    ResultsModule,
+    DashboardModule,
   ],
 
   controllers: [AppController],

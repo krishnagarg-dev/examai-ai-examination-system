@@ -17,6 +17,27 @@ type Exam = {
   status: string;
 };
 
+
+type CurrentExamStatus = "upcoming" | "live" | "completed" | "draft" | "unknown";
+
+function getCurrentExamStatus(exam: Exam): CurrentExamStatus {
+  const rawStatus = String(exam.status || "").toLowerCase();
+
+  if (rawStatus === "draft") return "draft";
+  if (rawStatus === "completed" || rawStatus === "expired") return "completed";
+
+  const start = new Date(exam.startTime).getTime();
+  const end = new Date(exam.endTime).getTime();
+
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return "unknown";
+  }
+
+  const now = Date.now();
+  if (now >= end) return "completed";
+  if (now >= start) return "live";
+  return "upcoming";
+}
 export default function ExamDetailsPage() {
   const params = useParams();
   const router = useRouter();
@@ -125,6 +146,9 @@ export default function ExamDetailsPage() {
     );
   }
 
+  const currentStatus = getCurrentExamStatus(exam);
+  const canStartExam = currentStatus === "live";
+
   return (
     <main className="min-h-screen bg-[#f7f8fc] text-[#263446]">
 
@@ -169,9 +193,13 @@ export default function ExamDetailsPage() {
             <div className="rounded-[24px] border border-[#e8eaf0] bg-white p-[30px]">
 
               <p className="text-[11px] font-bold tracking-[1px] text-[#63a8b9]">
-                {exam.status === "live"
+                {currentStatus === "live"
                   ? "LIVE EXAMINATION"
-                  : "UPCOMING EXAMINATION"}
+                  : currentStatus === "completed"
+                    ? "COMPLETED EXAMINATION"
+                    : currentStatus === "upcoming"
+                      ? "UPCOMING EXAMINATION"
+                      : currentStatus.toUpperCase() + " EXAMINATION"}
               </p>
 
               <h1 className="mt-[10px] text-[30px] font-bold">
@@ -315,32 +343,54 @@ export default function ExamDetailsPage() {
 
             <div className="sticky top-[25px] rounded-[24px] border border-[#e8eaf0] bg-white p-[26px]">
 
-              <span className="inline-block rounded-full bg-[#eef8fa] px-[11px] py-[6px] text-[10px] font-semibold text-[#63a8b9]">
-                {exam.status === "live"
-                  ? "LIVE"
-                  : "UPCOMING"}
+              <span className={`inline-block rounded-full px-[11px] py-[6px] text-[10px] font-semibold ${
+                currentStatus === "live"
+                  ? "bg-green-50 text-green-700"
+                  : currentStatus === "completed"
+                    ? "bg-red-50 text-red-600"
+                    : "bg-[#eef8fa] text-[#63a8b9]"
+              }`}>
+                {currentStatus.toUpperCase()}
               </span>
 
               <h2 className="mt-[18px] text-[19px] font-bold">
-                Ready to begin?
+                {currentStatus === "completed"
+                  ? "Examination Closed"
+                  : currentStatus === "live"
+                    ? "Ready to begin?"
+                    : currentStatus === "upcoming"
+                      ? "Examination Not Started"
+                      : "Examination Unavailable"}
               </h2>
 
               <p className="mt-[8px] text-[12px] leading-[1.7] text-[#8b94a3]">
-                Before starting, we will verify your
-                camera, microphone and proctoring
-                environment.
+                {currentStatus === "completed"
+                  ? "This examination has ended. You can no longer start or access its verification process."
+                  : currentStatus === "live"
+                    ? "Your examination is currently live. Verify your camera, microphone and proctoring environment before starting."
+                    : currentStatus === "upcoming"
+                      ? "This examination has not started yet. Verification will become available during the scheduled examination window."
+                      : "This examination is currently unavailable."}
               </p>
 
-              <button
-                type="button"
-                onClick={handleStartExam}
-                className="mt-[22px] w-full rounded-[13px] bg-[#63a8b9] px-[20px] py-[14px] text-[13px] font-semibold text-white transition hover:opacity-90"
-              >
-                Continue to Verification
-              </button>
+              {canStartExam && (
+                <button
+                  type="button"
+                  onClick={handleStartExam}
+                  className="mt-[22px] w-full rounded-[13px] bg-[#63a8b9] px-[20px] py-[14px] text-[13px] font-semibold text-white transition hover:opacity-90"
+                >
+                  Continue to Verification
+                </button>
+              )}
 
               <p className="mt-[14px] text-center text-[10px] text-[#a0a7b3]">
-                Make sure you are ready before continuing.
+                {currentStatus === "completed"
+                  ? "Please contact your examination administrator if you believe this is incorrect."
+                  : currentStatus === "upcoming"
+                    ? "Please return when your examination is scheduled to begin."
+                    : currentStatus === "live"
+                      ? "Make sure you are ready before continuing."
+                      : "Please contact your examination administrator."}
               </p>
 
             </div>

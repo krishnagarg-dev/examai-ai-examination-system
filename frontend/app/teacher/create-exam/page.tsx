@@ -1,733 +1,766 @@
+
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import TeacherLayout from "../../../components/teacher/TeacherLayout";
 import {
-  ArrowLeft,
-  BookOpen,
-  CalendarDays,
-  ChevronDown,
-  Clock3,
-  FileText,
-  Plus,
-  Save,
-  Settings2,
-  ShieldCheck,
-  Users,
+  BookOpen, CalendarDays, Clock3, FileText, Plus,
+  Save, ShieldCheck, Search, Loader2, X, CheckCircle2,
 } from "lucide-react";
 
-const navItems = [
-  { icon: "⌂", label: "Dashboard", href: "/teacher/dashboard" },
-  { icon: "▣", label: "My Exams", href: "/teacher/exams" },
-  { icon: "＋", label: "Create Exam", href: "/teacher/create-exam" },
-  { icon: "◉", label: "Students", href: "/teacher/students" },
-  { icon: "▥", label: "Results", href: "/teacher/results" },
-];
+type Question = {
+  _id: string;
+  question: string;
+  subject: string;
+  type: "MCQ" | "Descriptive";
+  difficulty: string;
+  marks: number;
+  options?: { text: string; value: string }[];
+};
+
+type SelectedQuestion = {
+  questionId: string;
+  marks: number;
+};
 
 export default function CreateExamPage() {
-  const pathname = usePathname();
   const router = useRouter();
+
+  const [editId, setEditId] = useState<string | null>(null);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [selected, setSelected] = useState<SelectedQuestion[]>([]);
+  const [loadingQuestions, setLoadingQuestions] = useState(true);
+  const [loadingExam, setLoadingExam] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [questionSearch, setQuestionSearch] = useState("");
+  const [questionSubject, setQuestionSubject] = useState("All");
+
+  const [title, setTitle] = useState("");
+  const [code, setCode] = useState("");
+  const [department, setDepartment] = useState("");
+  const [semester, setSemester] = useState("");
+  const [examDate, setExamDate] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [duration, setDuration] = useState(120);
+  const [instructions, setInstructions] = useState("");
 
   const [proctoring, setProctoring] = useState(true);
   const [camera, setCamera] = useState(true);
   const [tabSwitch, setTabSwitch] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [negativeMarking, setNegativeMarking] = useState(false);
+  const [negativeMarks, setNegativeMarks] = useState(0);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    if (submitting) {
-      return;
-    }
-
+  const loadQuestions = useCallback(async () => {
+    setLoadingQuestions(true);
     try {
-      setSubmitting(true);
-
-      const form = e.currentTarget;
-      const formData = new FormData(form);
-
-      const title = String(formData.get("title") || "").trim();
-      const code = String(formData.get("code") || "").trim();
-      const department = String(
-        formData.get("department") || "",
-      ).trim();
-      const semester = String(
-        formData.get("semester") || "",
-      ).trim();
-      const examDate = String(
-        formData.get("examDate") || "",
-      ).trim();
-      const startTime = String(
-        formData.get("startTime") || "",
-      ).trim();
-      const duration = Number(formData.get("duration") || 0);
-      const totalMarks = Number(
-        formData.get("totalMarks") || 0,
-      );
-      const totalQuestions = Number(
-        formData.get("totalQuestions") || 0,
-      );
-      const instructions = String(
-        formData.get("instructions") || "",
-      ).trim();
-
-      if (
-        !title ||
-        !code ||
-        !department ||
-        !semester ||
-        !examDate ||
-        !startTime ||
-        duration <= 0 ||
-        totalMarks <= 0 ||
-        totalQuestions <= 0
-      ) {
-        alert("Please fill all required examination details.");
-        setSubmitting(false);
-        return;
-      }
-
-      const startDateTime = new Date(
-        `${examDate}T${startTime}:00`,
-      );
-
-      if (Number.isNaN(startDateTime.getTime())) {
-        alert("Invalid examination date or time.");
-        setSubmitting(false);
-        return;
-      }
-
-      const endDateTime = new Date(
-        startDateTime.getTime() + duration * 60 * 1000,
-      );
-
-      const payload = {
-        title,
-        code,
-        subject: title,
-        description:
-          instructions ||
-          `${department} examination - ${semester}`,
-        duration,
-        totalMarks,
-        startTime: startDateTime.toISOString(),
-        endTime: endDateTime.toISOString(),
-        status: "scheduled",
-        totalQuestions,
-        proctoringEnabled: proctoring,
-        cameraMonitoring: camera,
-        tabSwitchDetection: tabSwitch,
-      };
-
-      const response = await fetch("/api/exams", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
+      const response = await fetch("/api/questions", {
+        cache: "no-store",
+        credentials: "same-origin",
       });
-
       const data = await response.json();
 
       if (!response.ok) {
+        throw new Error(data.message || "Unable to load question bank");
+      }
+
+      const records = Array.isArray(data)
+        ? data
+        : data.questions || data.data || [];
+
+      setQuestions(records);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Question loading failed");
+    } finally {
+      setLoadingQuestions(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadQuestions();
+  }, [loadQuestions]);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("edit");
+    if (!id) return;
+
+    setEditId(id);
+    setLoadingExam(true);
+
+    const loadDraft = async () => {
+      try {
+        const response = await fetch(`/api/exams/${id}`, {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to load draft");
+        }
+
+        const exam = data.exam || data;
+
+        if (exam.status !== "draft") {
+          throw new Error("Only draft examinations can be edited.");
+        }
+
+        setTitle(exam.title || "");
+        setCode(exam.code || "");
+        setDepartment(exam.department || "");
+        setSemester(exam.semester || "");
+        setInstructions(exam.description || "");
+        setDuration(exam.duration || 120);
+
+        const start = new Date(exam.startTime);
+        if (!Number.isNaN(start.getTime())) {
+          const pad = (n: number) => String(n).padStart(2, "0");
+
+          setExamDate(
+            `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`,
+          );
+          setStartTime(
+            `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+          );
+        }
+
+        setSelected(
+          (exam.questions || []).map((item: any) => ({
+            questionId: item.questionId?._id || item.questionId,
+            marks: item.marks,
+          })),
+        );
+
+        setProctoring(exam.proctoringEnabled ?? true);
+        setCamera(exam.cameraMonitoring ?? true);
+        setTabSwitch(exam.tabSwitchDetection ?? true);
+        setNegativeMarking(exam.negativeMarkingEnabled ?? false);
+        setNegativeMarks(exam.negativeMarks ?? 0);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to load draft");
+      } finally {
+        setLoadingExam(false);
+      }
+    };
+
+    loadDraft();
+  }, []);
+
+  const selectedMarks = selected.reduce((sum, item) => sum + item.marks, 0);
+
+  const filteredQuestions = questions.filter(
+    question =>
+      question.question.toLowerCase().includes(questionSearch.toLowerCase()) &&
+      (questionSubject === "All" || question.subject === questionSubject),
+  );
+
+  const subjects = Array.from(new Set(questions.map(q => q.subject)));
+
+  const toggleQuestion = (question: Question) => {
+    setSelected(current => {
+      if (current.some(item => item.questionId === question._id)) {
+        return current.filter(item => item.questionId !== question._id);
+      }
+      return [
+        ...current,
+        { questionId: question._id, marks: question.marks || 1 },
+      ];
+    });
+  };
+
+  const updateMarks = (id: string, marks: number) => {
+    setSelected(current =>
+      current.map(item =>
+        item.questionId === id
+          ? { ...item, marks: Math.max(1, marks || 1) }
+          : item,
+      ),
+    );
+  };
+
+  const saveExam = async (status: "draft" | "scheduled") => {
+    if (submitting) return;
+    setError("");
+
+    if (
+      !title.trim() ||
+      !code.trim() ||
+      !department ||
+      !semester ||
+      !examDate ||
+      !startTime ||
+      duration < 1
+    ) {
+      setError("Please complete all required examination details.");
+      return;
+    }
+
+    if (negativeMarking && negativeMarks < 0) {
+      setError("Negative marks cannot be less than zero.");
+      return;
+    }
+
+    const start = new Date(`${examDate}T${startTime}:00`);
+
+    if (Number.isNaN(start.getTime())) {
+      setError("Invalid examination date or time.");
+      return;
+    }
+
+    const end = new Date(start.getTime() + duration * 60000);
+
+    if (status === "scheduled") {
+      if (selected.length === 0) {
+        setError("Select questions before publishing the examination.");
+        return;
+      }
+
+      if (selectedMarks < 1) {
+        setError("Total marks must be at least 1.");
+        return;
+      }
+
+      if (start <= new Date()) {
+        setError("Choose a future date and time to publish the exam.");
+        return;
+      }
+    }
+
+    const payload = {
+      title: title.trim(),
+      code: code.trim().toUpperCase(),
+      subject: title.trim(),
+      department,
+      semester,
+      description: instructions.trim() || `${department} examination - ${semester}`,
+      duration,
+      totalMarks: Math.max(1, selectedMarks),
+      totalQuestions: selected.length || 1,
+      startTime: start.toISOString(),
+      endTime: end.toISOString(),
+      status,
+      questions: selected.map((item, index) => ({
+        questionId: item.questionId,
+        marks: item.marks,
+        order: index,
+      })),
+      proctoringEnabled: proctoring,
+      cameraMonitoring: proctoring && camera,
+      tabSwitchDetection: proctoring && tabSwitch,
+      negativeMarkingEnabled: negativeMarking,
+      negativeMarks: negativeMarking ? negativeMarks : 0,
+    };
+
+    setSubmitting(true);
+
+    try {
+      const response = await fetch(
+        editId ? `/api/exams/${editId}` : "/api/exams",
+        {
+          method: editId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(payload),
+        },
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
         throw new Error(
-          data?.message || "Failed to create examination.",
+          Array.isArray(data.message)
+            ? data.message.join(", ")
+            : data.message || "Unable to save examination",
         );
       }
 
-      alert("Exam created successfully!");
+      alert(
+        editId
+          ? status === "draft"
+            ? "Draft updated successfully!"
+            : "Examination published successfully!"
+          : status === "draft"
+            ? "Exam saved as draft!"
+            : "Exam published successfully!",
+      );
 
       router.push("/teacher/exams");
       router.refresh();
-    } catch (error) {
-      console.error("Create exam error:", error);
-
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Failed to create examination.",
-      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save exam");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("examai-auth");
-    router.push("/teacher/login");
-  };
-
   return (
-    <main className="min-h-screen bg-[#f7f8fc] text-[#263446]">
-      <div className="flex min-h-screen">
-
-        {/* SIDEBAR */}
-        <aside className="sticky top-0 flex h-screen w-[280px] shrink-0 flex-col border-r border-[#e8eaf0] bg-white px-[17px] py-[30px]">
-
-          <div className="flex items-center gap-[14px] border-b border-[#eef0f4] pb-[30px]">
-            <div className="flex h-[48px] w-[48px] items-center justify-center rounded-[15px] bg-[#716bb0] text-[22px] text-white shadow-[0_8px_20px_rgba(113,107,176,0.25)]">
-              ✦
-            </div>
-
-            <div>
-              <h2 className="text-[20px] font-bold">ExamAI</h2>
-              <span className="mt-[2px] block text-[10px] text-[#8b94a3]">
-                Teacher Portal
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-[30px] px-[12px] text-[11px] font-bold tracking-[1.3px] text-[#8c95a4]">
-            MAIN MENU
-          </div>
-
-          <nav className="mt-[14px] space-y-[8px]">
-            {navItems.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={`flex items-center gap-[17px] rounded-[14px] px-[18px] py-[16px] text-[14px] font-medium transition-all ${
-                  pathname === item.href
-                    ? "bg-[#716bb0] text-white shadow-[0_8px_20px_rgba(113,107,176,0.18)]"
-                    : "text-[#687384] hover:bg-[#f4f6f9]"
-                }`}
-              >
-                <span className="text-[18px]">{item.icon}</span>
-                <span>{item.label}</span>
-              </Link>
-            ))}
-          </nav>
-
-          <div className="mt-auto">
-            <div className="mb-[14px] px-[12px] text-[11px] font-bold tracking-[1.3px] text-[#8c95a4]">
-              OTHER
-            </div>
-
-            <div className="space-y-[8px]">
-              <Link
-                href="/teacher/profile"
-                className="flex items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium text-[#667386] hover:bg-[#f6f8fb]"
-              >
-                <span>◌</span>
-                Profile
-              </Link>
-
-              <Link
-                href="/teacher/settings"
-                className="flex items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium text-[#667386] hover:bg-[#f6f8fb]"
-              >
-                <span>⚙</span>
-                Settings
-              </Link>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="flex w-full items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-left text-[14px] font-medium text-[#d66b75] hover:bg-[#fff4f5]"
-              >
-                <span>↪</span>
-                Logout
+    <TeacherLayout
+      title={editId ? "Edit Examination Draft" : "Create Examination"}
+      subtitle="Configure your exam and manually select its questions."
+    >
+      <div className="mb-5">
+        <Link
+          href="/teacher/exams"
+          className="inline-flex items-center gap-2 rounded-xl border border-[#e8eaf0] bg-white px-4 py-2.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
+        >
+          <span aria-hidden="true">←</span> Back to My Exams
+        </Link>
+      </div>
+          {error && (
+            <div className="mt-6 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              <span>{error}</span>
+              <button onClick={() => setError("")}>
+                <X size={17} />
               </button>
             </div>
-          </div>
-        </aside>
+          )}
 
-        {/* MAIN CONTENT */}
-        <section className="flex-1 p-[38px]">
-
-          {/* HEADER */}
-          <div className="flex flex-col justify-between gap-[20px] xl:flex-row xl:items-center">
-
-            <div className="flex items-start gap-[16px]">
-              <Link
-                href="/teacher/exams"
-                className="mt-[5px] flex h-[40px] w-[40px] items-center justify-center rounded-[12px] border border-[#e1e5eb] bg-white text-[#667386] hover:bg-[#f5f7fa]"
-              >
-                <ArrowLeft size={18} />
-              </Link>
-
-              <div>
-                <p className="mb-[7px] text-[12px] font-semibold tracking-[1px] text-[#716bb0]">
-                  EXAMINATION MANAGEMENT
-                </p>
-
-                <h1 className="text-[30px] font-bold">
-                  Create New Examination
-                </h1>
-
-                <p className="mt-[8px] text-[14px] text-[#7d8796]">
-                  Configure examination details and AI monitoring settings.
-                </p>
-              </div>
+          {loadingExam ? (
+            <div className="flex items-center justify-center gap-3 py-24 text-sm text-gray-500">
+              <Loader2 className="animate-spin text-[#716bb0]" />
+              Loading examination draft...
             </div>
-
-            <div className="flex items-center gap-[10px]">
-              <button
-                type="button"
-                className="flex items-center gap-[8px] rounded-[12px] border border-[#dfe4eb] bg-white px-[17px] py-[12px] text-[12px] font-semibold text-[#667386] hover:bg-[#f7f8fc]"
-              >
-                <Save size={16} />
-                Save Draft
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={handleSubmit} className="mt-[30px]">
-
-            <div className="grid grid-cols-1 gap-[24px] xl:grid-cols-[1fr_360px]">
-
-              {/* LEFT */}
-              <div className="space-y-[24px]">
-
-                {/* BASIC DETAILS */}
-                <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[27px]">
-
-                  <div className="flex items-center gap-[12px]">
-                    <div className="flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-[#f0eff9] text-[#716bb0]">
-                      <FileText size={20} />
-                    </div>
-
+          ) : (
+            <div className="mt-7 grid gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-[#e8eaf0] bg-white p-5 sm:p-7">
+                  <div className="mb-6 flex items-center gap-3">
+                    <FileText className="text-[#716bb0]" />
                     <div>
-                      <h2 className="text-[18px] font-bold">
-                        Basic Examination Details
-                      </h2>
-
-                      <p className="mt-[3px] text-[12px] text-[#8b94a3]">
-                        Enter the main details for your examination.
+                      <h2 className="font-bold">Basic Examination Details</h2>
+                      <p className="text-xs text-gray-400">
+                        Set the exam identity and schedule.
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-[26px] grid grid-cols-1 gap-[18px] md:grid-cols-2">
-
-                    <div className="field">
-                      <label>Examination Title</label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Examination Title">
                       <input
                         required
-                        type="text"
-                        name="title"
-                        placeholder="e.g. Data Structures & Algorithms"
+                        value={title}
+                        onChange={e => setTitle(e.target.value)}
+                        placeholder="e.g. Data Structures"
                       />
-                    </div>
+                    </Field>
 
-                    <div className="field">
-                      <label>Subject Code</label>
+                    <Field label="Subject Code">
                       <input
                         required
-                        type="text"
-                        name="code"
+                        value={code}
+                        onChange={e => setCode(e.target.value)}
                         placeholder="e.g. MCA-301"
                       />
-                    </div>
+                    </Field>
 
-                    <div className="field">
-                      <label>Department</label>
+                    <Field label="Department">
+                      <select
+                        required
+                        value={department}
+                        onChange={e => setDepartment(e.target.value)}
+                      >
+                        <option value="">Select Department</option>
+                        <option>MCA</option>
+                        <option>BCA</option>
+                        <option>B.Tech</option>
+                      </select>
+                    </Field>
 
-                      <div className="select-wrapper">
-                        <select required name="department">
-                          <option value="">
-                            Select Department
-                          </option>
-                          <option value="MCA">MCA</option>
-                          <option value="BCA">BCA</option>
-                          <option value="B.Tech">B.Tech</option>
-                        </select>
+                    <Field label="Semester">
+                      <select
+                        required
+                        value={semester}
+                        onChange={e => setSemester(e.target.value)}
+                      >
+                        <option value="">Select Semester</option>
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
+                          <option key={n}>Semester {n}</option>
+                        ))}
+                      </select>
+                    </Field>
 
-                        <ChevronDown size={17} />
-                      </div>
-                    </div>
-
-                    <div className="field">
-                      <label>Semester</label>
-
-                      <div className="select-wrapper">
-                        <select required name="semester">
-                          <option value="">
-                            Select Semester
-                          </option>
-                          <option value="Semester 1">
-                            Semester 1
-                          </option>
-                          <option value="Semester 2">
-                            Semester 2
-                          </option>
-                          <option value="Semester 3">
-                            Semester 3
-                          </option>
-                          <option value="Semester 4">
-                            Semester 4
-                          </option>
-                        </select>
-
-                        <ChevronDown size={17} />
-                      </div>
-                    </div>
-
-                    <div className="field">
-                      <label>Examination Date</label>
+                    <Field label="Examination Date">
                       <input
                         required
                         type="date"
-                        name="examDate"
+                        value={examDate}
+                        onChange={e => setExamDate(e.target.value)}
                       />
-                    </div>
+                    </Field>
 
-                    <div className="field">
-                      <label>Start Time</label>
+                    <Field label="Start Time">
                       <input
                         required
                         type="time"
-                        name="startTime"
+                        value={startTime}
+                        onChange={e => setStartTime(e.target.value)}
                       />
-                    </div>
+                    </Field>
 
+                    <Field label="Duration (Minutes)">
+                      <input
+                        required
+                        type="number"
+                        min="1"
+                        value={duration}
+                        onChange={e => setDuration(Number(e.target.value))}
+                      />
+                    </Field>
                   </div>
                 </div>
 
-                {/* EXAM SETTINGS */}
-                <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[27px]">
-
-                  <div className="flex items-center gap-[12px]">
-                    <div className="flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-[#f0eff9] text-[#716bb0]">
-                      <Settings2 size={20} />
-                    </div>
-
+                <div className="rounded-2xl border border-[#e8eaf0] bg-white p-5 sm:p-7">
+                  <div className="mb-5 flex items-center gap-3">
+                    <BookOpen className="text-[#716bb0]" />
                     <div>
-                      <h2 className="text-[18px] font-bold">
-                        Examination Settings
-                      </h2>
-
-                      <p className="mt-[3px] text-[12px] text-[#8b94a3]">
-                        Configure duration, marks and examination behaviour.
+                      <h2 className="font-bold">Select Examination Questions</h2>
+                      <p className="text-xs text-gray-400">
+                        You control the exact questions and their marks.
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-[26px] grid grid-cols-1 gap-[18px] md:grid-cols-3">
-
-                    <div className="field">
-                      <label>Duration (Minutes)</label>
-                      <input
-                        required
-                        type="number"
-                        name="duration"
-                        min="1"
-                        placeholder="120"
-                      />
-                    </div>
-
-                    <div className="field">
-                      <label>Total Marks</label>
-                      <input
-                        required
-                        type="number"
-                        name="totalMarks"
-                        min="1"
-                        placeholder="100"
-                      />
-                    </div>
-
-                    <div className="field">
-                      <label>Total Questions</label>
-                      <input
-                        required
-                        type="number"
-                        name="totalQuestions"
-                        min="1"
-                        placeholder="50"
-                      />
-                    </div>
-
-                  </div>
-                </div>
-
-                {/* INSTRUCTIONS */}
-                <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[27px]">
-
-                  <div className="flex items-center gap-[12px]">
-                    <div className="flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-[#f0eff9] text-[#716bb0]">
-                      <BookOpen size={20} />
-                    </div>
-
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f5f4fb] p-4">
                     <div>
-                      <h2 className="text-[18px] font-bold">
-                        Examination Instructions
-                      </h2>
-
-                      <p className="mt-[3px] text-[12px] text-[#8b94a3]">
-                        Instructions visible to students before the examination.
+                      <p className="text-xs text-gray-500">Questions selected</p>
+                      <p className="text-2xl font-bold text-[#716bb0]">
+                        {selected.length}
                       </p>
                     </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Total marks</p>
+                      <p className="text-2xl font-bold text-[#716bb0]">
+                        {selectedMarks}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelected([])}
+                      className="text-xs font-semibold text-red-500 hover:underline"
+                    >
+                      Clear selection
+                    </button>
                   </div>
 
+                  <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+                    <div className="flex flex-1 items-center gap-2 rounded-xl border px-3">
+                      <Search size={16} className="text-gray-400" />
+                      <input
+                        value={questionSearch}
+                        onChange={e => setQuestionSearch(e.target.value)}
+                        placeholder="Search question bank..."
+                        className="w-full py-3 text-sm outline-none"
+                      />
+                    </div>
+
+                    <select
+                      value={questionSubject}
+                      onChange={e => setQuestionSubject(e.target.value)}
+                      className="rounded-xl border bg-white px-3 py-3 text-sm"
+                    >
+                      <option value="All">All Subjects</option>
+                      {subjects.map(s => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {loadingQuestions ? (
+                    <div className="flex justify-center py-12">
+                      <Loader2 className="animate-spin text-[#716bb0]" />
+                    </div>
+                  ) : filteredQuestions.length === 0 ? (
+                    <div className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-400">
+                      {questions.length === 0
+                        ? "Your Question Bank is empty. Add questions first."
+                        : "No matching questions found."}
+                      <Link
+                        href="/teacher/questions"
+                        className="mt-3 block font-semibold text-[#716bb0] hover:underline"
+                      >
+                        Open Question Bank
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1">
+                      {filteredQuestions.map((q, index) => {
+                        const chosen = selected.find(
+                          item => item.questionId === q._id,
+                        );
+
+                        return (
+                          <div
+                            key={q._id}
+                            className={`rounded-xl border p-4 ${
+                              chosen
+                                ? "border-[#716bb0] bg-[#f9f8ff]"
+                                : "border-gray-100"
+                            }`}
+                          >
+                            <div className="flex items-start gap-3">
+                              <input
+                                type="checkbox"
+                                checked={!!chosen}
+                                onChange={() => toggleQuestion(q)}
+                                className="mt-1 h-4 w-4 accent-[#716bb0]"
+                              />
+
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold">
+                                  {index + 1}. {q.question}
+                                </p>
+                                <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-gray-500">
+                                  <span className="rounded-full bg-gray-100 px-2 py-1">
+                                    {q.subject}
+                                  </span>
+                                  <span className="rounded-full bg-purple-50 px-2 py-1 text-purple-600">
+                                    {q.type}
+                                  </span>
+                                  <span className="rounded-full bg-gray-100 px-2 py-1">
+                                    {q.difficulty}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {chosen && (
+                                <div className="w-20 shrink-0">
+                                  <label className="text-[10px] text-gray-500">
+                                    Marks
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    value={chosen.marks}
+                                    onChange={e =>
+                                      updateMarks(q._id, Number(e.target.value))
+                                    }
+                                    className="mt-1 w-full rounded-lg border p-2 text-sm"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <p className="mt-4 text-xs text-gray-400">
+                    Select each question individually. Question count and marks
+                    are controlled by your selection.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#e8eaf0] bg-white p-5 sm:p-7">
+                  <div className="mb-4 flex items-center gap-3">
+                    <FileText className="text-[#716bb0]" />
+                    <h2 className="font-bold">Student Instructions</h2>
+                  </div>
                   <textarea
-                    name="instructions"
-                    className="mt-[24px] min-h-[150px] w-full resize-none rounded-[14px] border border-[#e1e5eb] p-[15px] text-[13px] outline-none placeholder:text-[#a1a8b3] focus:border-[#716bb0]"
+                    value={instructions}
+                    onChange={e => setInstructions(e.target.value)}
+                    rows={5}
                     placeholder="Enter examination instructions..."
+                    className="w-full rounded-xl border p-4 text-sm outline-none focus:border-[#716bb0]"
                   />
-
                 </div>
-
               </div>
 
-              {/* RIGHT */}
-              <div className="space-y-[24px]">
-
-                {/* QUICK INFO */}
-                <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[24px]">
-
-                  <h2 className="text-[17px] font-bold">
-                    Examination Summary
-                  </h2>
-
-                  <div className="mt-[22px] space-y-[18px]">
-
-                    <div className="flex items-center gap-[12px]">
-                      <CalendarDays
-                        size={18}
-                        className="text-[#716bb0]"
-                      />
-
-                      <div>
-                        <p className="text-[11px] text-[#8b94a3]">
-                          Date
-                        </p>
-
-                        <p className="mt-[2px] text-[13px] font-semibold">
-                          Select examination date
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-[12px]">
-                      <Clock3
-                        size={18}
-                        className="text-[#716bb0]"
-                      />
-
-                      <div>
-                        <p className="text-[11px] text-[#8b94a3]">
-                          Duration
-                        </p>
-
-                        <p className="mt-[2px] text-[13px] font-semibold">
-                          Configure duration
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-[12px]">
-                      <Users
-                        size={18}
-                        className="text-[#716bb0]"
-                      />
-
-                      <div>
-                        <p className="text-[11px] text-[#8b94a3]">
-                          Students
-                        </p>
-
-                        <p className="mt-[2px] text-[13px] font-semibold">
-                          Students can be assigned later
-                        </p>
-                      </div>
-                    </div>
-
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-[#e8eaf0] bg-white p-5">
+                  <h2 className="font-bold">Exam Summary</h2>
+                  <div className="mt-5 space-y-4 text-sm">
+                    <Summary
+                      icon={<CalendarDays size={17} />}
+                      label="Date"
+                      value={examDate || "Not selected"}
+                    />
+                    <Summary
+                      icon={<Clock3 size={17} />}
+                      label="Duration"
+                      value={`${duration} minutes`}
+                    />
+                    <Summary
+                      icon={<BookOpen size={17} />}
+                      label="Selected questions"
+                      value={String(selected.length)}
+                    />
+                    <Summary
+                      icon={<CheckCircle2 size={17} />}
+                      label="Total marks"
+                      value={String(selectedMarks)}
+                    />
                   </div>
                 </div>
 
-                {/* AI PROCTORING */}
-                <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[24px]">
-
-                  <div className="flex items-center gap-[12px]">
-                    <div className="flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-[#f0eff9] text-[#716bb0]">
-                      <ShieldCheck size={20} />
-                    </div>
-
-                    <div>
-                      <h2 className="text-[17px] font-bold">
-                        AI Proctoring
-                      </h2>
-
-                      <p className="mt-[3px] text-[11px] text-[#8b94a3]">
-                        Configure examination monitoring.
-                      </p>
-                    </div>
+                <div className="rounded-2xl border border-[#e8eaf0] bg-white p-5">
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck className="text-[#716bb0]" />
+                    <h2 className="font-bold">AI Proctoring</h2>
                   </div>
 
-                  <div className="mt-[24px] space-y-[18px]">
+                  <div className="mt-5 space-y-4">
+                    <Toggle
+                      label="Enable AI Proctoring"
+                      description="Monitor student behaviour."
+                      value={proctoring}
+                      onChange={setProctoring}
+                    />
+                    <Toggle
+                      label="Camera Monitoring"
+                      description="Detect face absence and multiple faces."
+                      value={camera}
+                      onChange={setCamera}
+                      disabled={!proctoring}
+                    />
+                    <Toggle
+                      label="Tab Switch Detection"
+                      description="Detect browser tab changes."
+                      value={tabSwitch}
+                      onChange={setTabSwitch}
+                      disabled={!proctoring}
+                    />
+                    <Toggle
+                      label="Negative Marking"
+                      description="Deduct marks for incorrect answers."
+                      value={negativeMarking}
+                      onChange={setNegativeMarking}
+                    />
 
-                    <div className="toggle-row">
-                      <div>
-                        <h3>Enable AI Proctoring</h3>
-                        <p>Monitor student behaviour during exam.</p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setProctoring(!proctoring)}
-                        className={`toggle ${
-                          proctoring ? "active" : ""
-                        }`}
-                      >
-                        <span />
-                      </button>
-                    </div>
-
-                    <div className="toggle-row">
-                      <div>
-                        <h3>Camera Monitoring</h3>
-                        <p>Detect multiple faces and absence.</p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setCamera(!camera)}
-                        className={`toggle ${
-                          camera ? "active" : ""
-                        }`}
-                      >
-                        <span />
-                      </button>
-                    </div>
-
-                    <div className="toggle-row">
-                      <div>
-                        <h3>Tab Switch Detection</h3>
-                        <p>Detect suspicious browser activity.</p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setTabSwitch(!tabSwitch)}
-                        className={`toggle ${
-                          tabSwitch ? "active" : ""
-                        }`}
-                      >
-                        <span />
-                      </button>
-                    </div>
-
+                    {negativeMarking && (
+                      <Field label="Deduction per incorrect answer">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.25"
+                          value={negativeMarks}
+                          onChange={e =>
+                            setNegativeMarks(Number(e.target.value))
+                          }
+                        />
+                      </Field>
+                    )}
                   </div>
                 </div>
 
-                {/* CREATE BUTTON */}
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className={`flex w-full items-center justify-center gap-[8px] rounded-[14px] bg-[#716bb0] py-[14px] text-[13px] font-semibold text-white shadow-[0_10px_25px_rgba(113,107,176,0.22)] transition ${
-                    submitting
-                      ? "cursor-not-allowed opacity-60"
-                      : "hover:opacity-90"
-                  }`}
-                >
-                  <Plus size={18} />
-                  {submitting
-                    ? "Creating Examination..."
-                    : "Create Examination"}
-                </button>
+                <div className="rounded-2xl border border-[#e8eaf0] bg-white p-5">
+                  <p className="mb-3 text-xs text-gray-500">
+                    Save your work or publish the examination when ready.
+                  </p>
 
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => saveExam("draft")}
+                    className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-[#716bb0] py-3 text-sm font-semibold text-[#716bb0] hover:bg-[#f7f6fc] disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <Loader2 size={16} className="animate-spin" />
+                    ) : (
+                      <Save size={16} />
+                    )}
+                    {editId ? "Update Draft" : "Save as Draft"}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => saveExam("scheduled")}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#716bb0] py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <Loader2 size={16} className="animate-spin" />
+                    ) : (
+                      <Plus size={17} />
+                    )}
+                    Publish Examination
+                  </button>
+
+                  <p className="mt-3 text-center text-[10px] text-gray-400">
+                    Students can access only published examinations.
+                  </p>
+                </div>
               </div>
             </div>
-          </form>
-        </section>
+          )}
+    </TeacherLayout>
+  );
+}
+
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block text-xs font-semibold text-gray-600">
+      {label}
+      <div className="mt-2 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:bg-white [&_input]:p-3 [&_input]:text-sm [&_input]:outline-none [&_input]:focus:border-[#716bb0] [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:bg-white [&_select]:p-3 [&_select]:text-sm">
+        {children}
       </div>
+    </label>
+  );
+}
 
-      <style jsx>{`
-        .field label {
-          display: block;
-          margin-bottom: 8px;
-          font-size: 12px;
-          font-weight: 600;
-          color: #596577;
-        }
+function Summary({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-[#716bb0]">{icon}</span>
+      <div>
+        <p className="text-[10px] text-gray-400">{label}</p>
+        <p className="font-semibold">{value}</p>
+      </div>
+    </div>
+  );
+}
 
-        .field input,
-        .field select {
-          width: 100%;
-          border: 1px solid #e1e5eb;
-          border-radius: 12px;
-          background: white;
-          padding: 12px 13px;
-          font-size: 12px;
-          color: #263446;
-          outline: none;
-        }
-
-        .field input:focus,
-        .field select:focus {
-          border-color: #716bb0;
-        }
-
-        .select-wrapper {
-          position: relative;
-        }
-
-        .select-wrapper select {
-          appearance: none;
-          padding-right: 40px;
-        }
-
-        .select-wrapper svg {
-          position: absolute;
-          right: 13px;
-          top: 13px;
-          pointer-events: none;
-          color: #8b94a3;
-        }
-
-        .toggle-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 14px;
-          border-bottom: 1px solid #eef0f4;
-          padding-bottom: 17px;
-        }
-
-        .toggle-row:last-child {
-          border-bottom: none;
-          padding-bottom: 0;
-        }
-
-        .toggle-row h3 {
-          font-size: 12px;
-          font-weight: 600;
-        }
-
-        .toggle-row p {
-          margin-top: 4px;
-          font-size: 10px;
-          color: #8b94a3;
-        }
-
-        .toggle {
-          display: flex;
-          height: 25px;
-          width: 45px;
-          flex-shrink: 0;
-          align-items: center;
-          border-radius: 999px;
-          background: #dfe4eb;
-          padding: 3px;
-          transition: 0.2s;
-        }
-
-        .toggle span {
-          height: 19px;
-          width: 19px;
-          border-radius: 50%;
-          background: white;
-          box-shadow: 0 2px 5px rgba(0, 0, 0, 0.12);
-          transition: 0.2s;
-        }
-
-        .toggle.active {
-          justify-content: flex-end;
-          background: #716bb0;
-        }
-      `}</style>
-    </main>
+function Toggle({
+  label,
+  description,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  description: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-3 ${
+        disabled ? "opacity-40" : ""
+      }`}
+    >
+      <div>
+        <p className="text-xs font-semibold">{label}</p>
+        <p className="mt-1 text-[10px] text-gray-400">{description}</p>
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(!value)}
+        aria-pressed={value}
+        className={`flex h-6 w-11 shrink-0 items-center rounded-full p-1 transition ${
+          value ? "justify-end bg-[#716bb0]" : "justify-start bg-gray-300"
+        }`}
+      >
+        <span className="h-4 w-4 rounded-full bg-white shadow" />
+      </button>
+    </div>
   );
 }

@@ -1,388 +1,129 @@
 "use client";
 
-import {
-  Award,
-  BarChart3,
-  BookOpen,
-  ChevronDown,
-  Download,
-  TrendingDown,
-  TrendingUp,
-  Users,
-} from "lucide-react";
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import LiveClock from "../../../components/LiveClock";
 
-export default function AnalyticsPage() {
-  const [period, setPeriod] = useState("This Semester");
+const navItems = [
+  { label: "Dashboard", icon: "⌂", href: "/admin/dashboard" },
+  { label: "Exams", icon: "▣", href: "/admin/exams" },
+  { label: "Students", icon: "◉", href: "/admin/students" },
+  { label: "Teachers", icon: "♙", href: "/admin/teachers" },
+  { label: "Live Proctoring", icon: "◎", href: "/admin/live-proctoring" },
+  { label: "Results", icon: "▤", href: "/admin/results" },
+  { label: "Analytics", icon: "◇", href: "/admin/analytics" },
+];
 
-  const subjects = [
-    { name: "Data Structures & Algorithms", average: 82, students: 64 },
-    { name: "Database Management System", average: 78, students: 58 },
-    { name: "Computer Networks", average: 74, students: 72 },
-    { name: "Operating Systems", average: 71, students: 61 },
-    { name: "Software Engineering", average: 76, students: 55 },
-  ];
+const monthly = [
+  { month: "Jan", score: 65 }, { month: "Feb", score: 72 },
+  { month: "Mar", score: 68 }, { month: "Apr", score: 78 },
+  { month: "May", score: 84 }, { month: "Jun", score: 79 },
+];
+const grades = [
+  { grade: "A+", students: 248, percent: 22, color: "bg-[#63a8b9]" },
+  { grade: "A", students: 315, percent: 28, color: "bg-[#7b9bd0]" },
+  { grade: "B+", students: 270, percent: 24, color: "bg-[#8c88c7]" },
+  { grade: "B", students: 180, percent: 16, color: "bg-[#e0ad62]" },
+  { grade: "C", students: 79, percent: 7, color: "bg-[#d68d72]" },
+  { grade: "F", students: 34, percent: 3, color: "bg-[#d47782]" },
+];
+const subjects = [
+  { subject: "Data Structures & Algorithms", students: 64, average: 82 },
+  { subject: "Database Management System", students: 58, average: 78 },
+  { subject: "Computer Networks", students: 72, average: 74 },
+  { subject: "Operating Systems", students: 61, average: 71 },
+  { subject: "Software Engineering", students: 55, average: 76 },
+];
 
-  const gradeDistribution = [
-    { grade: "A+", percentage: 22, count: 248 },
-    { grade: "A", percentage: 28, count: 315 },
-    { grade: "B+", percentage: 24, count: 270 },
-    { grade: "B", percentage: 16, count: 180 },
-    { grade: "C", percentage: 7, count: 79 },
-    { grade: "F", percentage: 3, count: 34 },
-  ];
+function MetricCard({ label, value, note, change, icon, tone }: { label: string; value: string; note: string; change: string; icon: string; tone: string }) {
+  return (
+    <div className="rounded-[20px] border border-[#e8ebf0] bg-white p-5 shadow-[0_6px_20px_rgba(35,46,70,0.035)]">
+      <div className="flex items-center justify-between"><p className="text-[12px] font-medium text-[#7f8a99]">{label}</p><span className={`flex h-9 w-9 items-center justify-center rounded-xl text-base ${tone}`}>{icon}</span></div>
+      <div className="mt-4 flex items-end justify-between gap-2"><h3 className="text-[30px] font-semibold tracking-tight text-[#29394d]">{value}</h3><span className="mb-1 rounded-full bg-[#eaf7f0] px-2 py-1 text-[10px] font-semibold text-[#39845f]">{change}</span></div>
+      <p className="mt-1 text-[11px] text-[#929baa]">{note}</p>
+    </div>
+  );
+}
+
+export default function AdminAnalyticsPage() {
+  const router = useRouter();
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [semester, setSemester] = useState("This Semester");
+
+  useEffect(() => {
+    let active = true;
+    async function verify() {
+      try {
+        const response = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
+        if (!response.ok) { router.replace("/admin/login"); return; }
+        const data = await response.json();
+        if (data.user?.role !== "admin") { router.replace("/admin/login"); return; }
+        if (active) setCheckingAuth(false);
+      } catch { router.replace("/admin/login"); }
+    }
+    verify();
+    return () => { active = false; };
+  }, [router]);
+
+  function exportReport() {
+    const lines = [
+      ["ExamAI Analytics Report", semester],
+      ["Metric", "Value"],
+      ["Students Analyzed", "1248"], ["Average Score", "78.6%"],
+      ["Pass Percentage", "82.3%"], ["At Risk Students", "39"],
+      [], ["Month", "Average Score"], ...monthly.map((m) => [m.month, `${m.score}%`]),
+      [], ["Grade", "Students", "Percentage"], ...grades.map((g) => [g.grade, g.students, `${g.percent}%`]),
+      [], ["Subject", "Students", "Average Score"], ...subjects.map((s) => [s.subject, s.students, `${s.average}%`]),
+    ];
+    const csv = lines.map((line) => line.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "examai-analytics-report.csv"; anchor.click(); URL.revokeObjectURL(url);
+  }
+
+  function logout() {
+    localStorage.removeItem("user"); localStorage.removeItem("rememberMe"); router.push("/admin/login");
+  }
+
+  if (checkingAuth) return null;
 
   return (
-    <div className="min-h-screen bg-[#f7f8fc] px-6 py-7 text-[#27364a]">
-      {/* Header */}
-      <div className="mb-7 flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-[#547083]">
-            Performance Insights
-          </p>
+    <main className="min-h-screen bg-[#f7f8fc] text-[#263446]">
+      <div className="flex min-h-screen">
+        <aside className="sticky top-0 flex h-screen w-[250px] shrink-0 flex-col border-r border-[#e8eaf0] bg-white px-4 py-7">
+          <div className="flex items-center gap-3 border-b border-[#eef0f4] pb-7"><div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[#63a8b9] text-xl text-white">✦</div><div><h2 className="text-lg font-bold">ExamAI</h2><span className="text-[10px] text-[#8b94a3]">AI Examination System</span></div></div>
+          <p className="mb-3 mt-7 px-3 text-[10px] font-bold tracking-[1.4px] text-[#929baa]">MAIN MENU</p>
+          <nav className="space-y-1.5">{navItems.map((item) => <Link key={item.label} href={item.href} className={`flex items-center gap-3 rounded-xl px-4 py-3.5 text-[13px] font-medium transition ${item.label === "Analytics" ? "bg-[#63a8b9] text-white shadow-[0_8px_20px_rgba(99,168,185,0.18)]" : "text-[#687384] hover:bg-[#f4f6f9]"}`}><span className="w-5 text-center text-base">{item.icon}</span>{item.label}</Link>)}</nav>
+          <div className="mt-auto space-y-1.5 border-t border-[#eef0f4] pt-5"><Link href="/admin/profile" className="block rounded-xl px-4 py-3 text-[13px] text-[#687384] hover:bg-[#f4f6f9]">◌　Profile</Link><Link href="/admin/settings" className="block rounded-xl px-4 py-3 text-[13px] text-[#687384] hover:bg-[#f4f6f9]">⚙　Settings</Link><button onClick={logout} className="w-full rounded-xl px-4 py-3 text-left text-[13px] text-[#d66b75] hover:bg-[#fff4f5]">↪　Logout</button></div>
+        </aside>
 
-          <h1 className="text-[34px] font-bold leading-tight text-[#26364a]">
-            Analytics
-          </h1>
+        <section className="min-w-0 flex-1 px-6 pb-10 md:px-9">
+          <header className="flex h-[86px] items-center justify-between border-b border-[#edf0f4]"><div><p className="text-[10px] font-bold tracking-[1.4px] text-[#4d8fa2]">PERFORMANCE INSIGHTS</p><h1 className="mt-1 text-xl font-semibold text-[#27384d]">Analytics</h1></div><div className="flex items-center gap-4"><div className="hidden text-right text-xs text-[#7772b6] md:block"><LiveClock /></div><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7772b6] text-xs font-bold text-white">KG</div><div className="hidden sm:block"><p className="text-xs font-semibold">Krishna Garg</p><p className="text-[10px] text-[#8e97a5]">Administrator</p></div></div></header>
 
-          <p className="mt-1 text-sm text-[#6c7b8d]">
-            Analyze examination performance and student outcomes.
-          </p>
-        </div>
+          <div className="mb-6 mt-7 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-[27px] font-semibold tracking-tight text-[#27384d]">Analytics</h2><p className="mt-1 text-[13px] text-[#7d8795]">Analyze examination performance and student outcomes.</p></div><div className="flex flex-wrap gap-2"><select value={semester} onChange={(e) => setSemester(e.target.value)} className="rounded-xl border border-[#e1e6ed] bg-white px-4 py-3 text-xs font-medium text-[#536174] outline-none focus:border-[#63a8b9]"><option>This Semester</option><option>Previous Semester</option></select><button onClick={exportReport} className="flex items-center gap-2 rounded-xl bg-[#63a8b9] px-5 py-3 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(99,168,185,0.18)] transition hover:bg-[#528f9f]">⇩　Export Report</button></div></div>
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            onClick={() =>
-              setPeriod(
-                period === "This Semester" ? "Last Semester" : "This Semester"
-              )
-            }
-            className="flex items-center gap-5 rounded-xl border border-[#d5dbe5] bg-white px-4 py-3.5 text-sm text-[#647488] shadow-sm"
-          >
-            {period}
-            <ChevronDown size={17} />
-          </button>
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard label="Students Analyzed" value="1,248" note="Across all examinations" change="+8.4%" icon="♙" tone="bg-[#edf5ff] text-[#4c83bd]" />
+            <MetricCard label="Average Score" value="78.6%" note="Improved from last semester" change="+4.2%" icon="◒" tone="bg-[#eaf7f0] text-[#39845f]" />
+            <MetricCard label="Pass Percentage" value="82.3%" note="Overall examination result" change="Strong" icon="✓" tone="bg-[#fff6e5] text-[#bd8425]" />
+            <MetricCard label="At Risk Students" value="39" note="Requires academic attention" change="3.1%" icon="!" tone="bg-[#fff0f1] text-[#d47782]" />
+          </div>
 
-          <button className="flex items-center gap-2 rounded-2xl bg-[#5a9bb0] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(90,155,176,0.25)] transition hover:bg-[#4b8da3]">
-            <Download size={17} />
-            Export Report
-          </button>
-        </div>
+          <div className="mb-6 rounded-[20px] border border-[#e8ebf0] bg-white p-5 shadow-[0_6px_20px_rgba(35,46,70,0.03)]">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-[15px] font-semibold text-[#314154]">Performance Overview</h3><p className="mt-1 text-[11px] text-[#8b95a3]">Average student performance by month.</p></div><span className="rounded-lg bg-[#f3f7f9] px-3 py-2 text-[10px] font-semibold text-[#568d9b]">{semester}</span></div>
+            <div className="grid h-[220px] grid-cols-6 items-end gap-3 border-b border-[#edf0f4] px-2 sm:gap-7">{monthly.map((item) => <div key={item.month} className="flex h-full flex-col items-center justify-end gap-2"><span className="text-[11px] font-semibold text-[#536174]">{item.score}%</span><div className="flex w-full max-w-[54px] items-end overflow-hidden rounded-t-lg bg-[#eef3f5]" style={{ height: "150px" }}><div className="w-full rounded-t-lg bg-[#69aebd] transition-all" style={{ height: `${item.score}%` }} /></div><span className="pb-2 text-[11px] text-[#8994a2]">{item.month}</span></div>)}</div>
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3"><div className="rounded-xl bg-[#f8fafb] p-4"><p className="text-[10px] text-[#8b95a3]">Semester Average</p><p className="mt-1 text-xl font-semibold text-[#344357]">74.3%</p></div><div className="rounded-xl bg-[#f8fafb] p-4"><p className="text-[10px] text-[#8b95a3]">Improved Performance</p><p className="mt-1 text-xl font-semibold text-[#39845f]">+4.2%</p></div><div className="rounded-xl bg-[#f8fafb] p-4"><p className="text-[10px] text-[#8b95a3]">Highest Score</p><p className="mt-1 text-xl font-semibold text-[#344357]">84%</p></div></div>
+          </div>
+
+          <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+            <div className="rounded-[20px] border border-[#e8ebf0] bg-white p-5 shadow-[0_6px_20px_rgba(35,46,70,0.03)]"><div className="mb-5"><h3 className="text-[15px] font-semibold text-[#314154]">Grade Distribution</h3><p className="mt-1 text-[11px] text-[#8b95a3]">Student grades across all exams.</p></div><div className="space-y-4">{grades.map((g) => <div key={g.grade}><div className="mb-1.5 flex items-center justify-between"><div className="flex items-center gap-3"><span className="w-8 text-xs font-bold text-[#344357]">{g.grade}</span><span className="text-[11px] text-[#7d8795]">{g.students.toLocaleString("en-IN")} students</span></div><span className="text-[11px] font-semibold text-[#536174]">{g.percent}%</span></div><div className="h-2.5 overflow-hidden rounded-full bg-[#f0f2f5]"><div className={`h-full rounded-full ${g.color}`} style={{ width: `${g.percent}%` }} /></div></div>)}</div></div>
+
+            <div className="rounded-[20px] border border-[#e8ebf0] bg-white p-5 shadow-[0_6px_20px_rgba(35,46,70,0.03)]"><div className="mb-5"><h3 className="text-[15px] font-semibold text-[#314154]">Subject Performance</h3><p className="mt-1 text-[11px] text-[#8b95a3]">Average performance by examination.</p></div><div className="space-y-5">{subjects.map((s) => <div key={s.subject}><div className="mb-2 flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs font-semibold text-[#344357]">{s.subject}</p><p className="mt-1 text-[10px] text-[#929baa]">{s.students} students</p></div><span className="shrink-0 text-sm font-semibold text-[#344357]">{s.average}%</span></div><div className="h-2 overflow-hidden rounded-full bg-[#f0f2f5]"><div className="h-full rounded-full bg-[#69aebd]" style={{ width: `${s.average}%` }} /></div></div>)}</div></div>
+          </div>
+
+          <div className="rounded-[20px] border border-[#e8ebf0] bg-white p-5 shadow-[0_6px_20px_rgba(35,46,70,0.03)]"><div className="mb-5"><h3 className="text-[15px] font-semibold text-[#314154]">Key Insights</h3><p className="mt-1 text-[11px] text-[#8b95a3]">AI-generated performance summary</p></div><div className="grid grid-cols-1 gap-4 lg:grid-cols-3"><div className="rounded-xl border border-[#e8f0eb] bg-[#f8fcf9] p-4"><div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#e5f4eb] text-[#39845f]">↗</div><h4 className="text-xs font-semibold text-[#344357]">Strong Overall Performance</h4><p className="mt-2 text-[11px] leading-5 text-[#7d8795]">Student performance improved by 4.2% compared with the previous semester.</p></div><div className="rounded-xl border border-[#f1eadb] bg-[#fffcf6] p-4"><div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#fbf0d9] text-[#bd8425]">!</div><h4 className="text-xs font-semibold text-[#344357]">Operating Systems Needs Attention</h4><p className="mt-2 text-[11px] leading-5 text-[#7d8795]">This subject has the lowest average score and may require additional academic support.</p></div><div className="rounded-xl border border-[#e8ebf5] bg-[#f9f9fd] p-4"><div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#eeedfa] text-[#7772b6]">★</div><h4 className="text-xs font-semibold text-[#344357]">High Performing Students</h4><p className="mt-2 text-[11px] leading-5 text-[#7d8795]">50% of evaluated students achieved A or A+ grades this semester.</p></div></div><p className="mt-4 text-[10px] text-[#a0a8b3]">Analytics figures shown here are the supplied semester snapshot. Connect the analytics API to make this report live.</p></div>
+        </section>
       </div>
-
-      {/* Stats */}
-      <div className="mb-7 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-[22px] border border-[#cbd2e3] bg-[#d9d9eb] p-5 shadow-sm">
-          <div className="mb-5 flex items-start justify-between">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/60 text-[#6687aa]">
-              <Users size={20} />
-            </div>
-
-            <span className="rounded-full bg-white/50 px-3 py-1 text-xs font-semibold text-[#617083]">
-              +8.4%
-            </span>
-          </div>
-
-          <h2 className="text-3xl font-bold">1,248</h2>
-          <p className="mt-1 text-sm text-[#58697d]">Students Analyzed</p>
-          <p className="mt-4 text-xs text-[#6b7b8d]">
-            Across all examinations
-          </p>
-        </div>
-
-        <div className="rounded-[22px] border border-[#ecd58f] bg-[#fff1c7] p-5 shadow-sm">
-          <div className="mb-5 flex items-start justify-between">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/60 text-[#c38b2d]">
-              <TrendingUp size={20} />
-            </div>
-
-            <span className="rounded-full bg-white/50 px-3 py-1 text-xs font-semibold text-[#907743]">
-              +4.2%
-            </span>
-          </div>
-
-          <h2 className="text-3xl font-bold">78.6%</h2>
-          <p className="mt-1 text-sm text-[#6f6650]">Average Score</p>
-          <p className="mt-4 text-xs text-[#8a7c60]">
-            Improved from last semester
-          </p>
-        </div>
-
-        <div className="rounded-[22px] border border-[#b8d9df] bg-[#d5e8ec] p-5 shadow-sm">
-          <div className="mb-5 flex items-start justify-between">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/60 text-[#53869a]">
-              <Award size={20} />
-            </div>
-
-            <span className="rounded-full bg-white/50 px-3 py-1 text-xs font-semibold text-[#4d7f78]">
-              Strong
-            </span>
-          </div>
-
-          <h2 className="text-3xl font-bold">82.3%</h2>
-          <p className="mt-1 text-sm text-[#566f78]">Pass Percentage</p>
-          <p className="mt-4 text-xs text-[#6a838b]">
-            Overall examination result
-          </p>
-        </div>
-
-        <div className="rounded-[22px] border border-[#d7dbe5] bg-white p-5 shadow-sm">
-          <div className="mb-5 flex items-start justify-between">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f1f3fb] text-[#7773a7]">
-              <TrendingDown size={20} />
-            </div>
-
-            <span className="rounded-full bg-[#fff2f2] px-3 py-1 text-xs font-semibold text-[#c46b6b]">
-              3.1%
-            </span>
-          </div>
-
-          <h2 className="text-3xl font-bold">39</h2>
-          <p className="mt-1 text-sm text-[#58697d]">At Risk Students</p>
-          <p className="mt-4 text-xs text-[#778595]">
-            Requires academic attention
-          </p>
-        </div>
-      </div>
-
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.7fr_1fr]">
-        {/* Performance Trend */}
-        <div className="rounded-[24px] border border-[#d7dce6] bg-white p-6 shadow-[0_8px_25px_rgba(40,55,75,0.05)]">
-          <div className="mb-7 flex items-start justify-between">
-            <div>
-              <h2 className="text-xl font-bold text-[#2d3b4f]">
-                Performance Overview
-              </h2>
-              <p className="mt-1 text-sm text-[#718092]">
-                Average student performance by month.
-              </p>
-            </div>
-
-            <button className="rounded-xl border border-[#dce1e9] px-4 py-2 text-sm text-[#657487]">
-              Semester
-            </button>
-          </div>
-
-          <div className="flex h-[310px] items-end gap-7 border-b border-l border-[#e4e7ee] px-6 pb-8 pt-5">
-            {[
-              { month: "Jan", value: 65, color: "bg-[#7373a8]" },
-              { month: "Feb", value: 72, color: "bg-[#5a99aa]" },
-              { month: "Mar", value: 68, color: "bg-[#7373a8]" },
-              { month: "Apr", value: 78, color: "bg-[#5a99aa]" },
-              { month: "May", value: 84, color: "bg-[#f3bf4e]" },
-              { month: "Jun", value: 79, color: "bg-[#5a99aa]" },
-            ].map((item) => (
-              <div
-                key={item.month}
-                className="flex flex-1 flex-col items-center justify-end gap-3"
-              >
-                <div className="text-xs font-semibold text-[#607083]">
-                  {item.value}%
-                </div>
-
-                <div
-                  className={`w-full max-w-[52px] rounded-t-xl ${item.color}`}
-                  style={{ height: `${item.value * 2.25}px` }}
-                />
-
-                <span className="text-xs text-[#778595]">
-                  {item.month}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-6 text-xs text-[#718092]">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#7373a8]" />
-              Semester Average
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#5a99aa]" />
-              Improved Performance
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#f3bf4e]" />
-              Highest Score
-            </div>
-          </div>
-        </div>
-
-        {/* Grade Distribution */}
-        <div className="rounded-[24px] border border-[#d7dce6] bg-white p-6 shadow-[0_8px_25px_rgba(40,55,75,0.05)]">
-          <div className="mb-7">
-            <h2 className="text-xl font-bold text-[#2d3b4f]">
-              Grade Distribution
-            </h2>
-
-            <p className="mt-1 text-sm text-[#718092]">
-              Student grades across all exams.
-            </p>
-          </div>
-
-          <div className="space-y-5">
-            {gradeDistribution.map((item) => (
-              <div key={item.grade}>
-                <div className="mb-2 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="w-8 text-sm font-bold text-[#354458]">
-                      {item.grade}
-                    </span>
-
-                    <span className="text-xs text-[#7a8796]">
-                      {item.count} students
-                    </span>
-                  </div>
-
-                  <span className="text-sm font-semibold text-[#4f6073]">
-                    {item.percentage}%
-                  </span>
-                </div>
-
-                <div className="h-2.5 overflow-hidden rounded-full bg-[#edf0f4]">
-                  <div
-                    className="h-full rounded-full bg-[#5a99aa]"
-                    style={{ width: `${item.percentage}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Grid */}
-      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1.3fr_1fr]">
-        {/* Subject Performance */}
-        <div className="rounded-[24px] border border-[#d7dce6] bg-white p-6 shadow-[0_8px_25px_rgba(40,55,75,0.05)]">
-          <div className="mb-6 flex items-start justify-between">
-            <div>
-              <h2 className="text-xl font-bold text-[#2d3b4f]">
-                Subject Performance
-              </h2>
-
-              <p className="mt-1 text-sm text-[#718092]">
-                Average performance by examination.
-              </p>
-            </div>
-
-            <BookOpen size={21} className="text-[#6d91a0]" />
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px]">
-              <thead>
-                <tr className="border-b border-[#e6e9ee]">
-                  <th className="pb-4 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-[#718092]">
-                    Subject
-                  </th>
-
-                  <th className="pb-4 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-[#718092]">
-                    Students
-                  </th>
-
-                  <th className="pb-4 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-[#718092]">
-                    Average Score
-                  </th>
-
-                  <th className="pb-4 text-right text-[10px] font-bold uppercase tracking-[0.14em] text-[#718092]">
-                    Performance
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {subjects.map((subject) => (
-                  <tr
-                    key={subject.name}
-                    className="border-b border-[#edf0f4] last:border-0"
-                  >
-                    <td className="py-4 text-sm font-semibold text-[#354458]">
-                      {subject.name}
-                    </td>
-
-                    <td className="py-4 text-sm text-[#718092]">
-                      {subject.students}
-                    </td>
-
-                    <td className="py-4">
-                      <span className="font-bold text-[#354458]">
-                        {subject.average}%
-                      </span>
-                    </td>
-
-                    <td className="py-4 text-right">
-                      <div className="ml-auto h-2.5 w-28 overflow-hidden rounded-full bg-[#edf0f4]">
-                        <div
-                          className="h-full rounded-full bg-[#5a99aa]"
-                          style={{ width: `${subject.average}%` }}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Quick Insights */}
-        <div className="rounded-[24px] border border-[#d7dce6] bg-white p-6 shadow-[0_8px_25px_rgba(40,55,75,0.05)]">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#eef5f7] text-[#5a99aa]">
-              <BarChart3 size={21} />
-            </div>
-
-            <div>
-              <h2 className="text-xl font-bold text-[#2d3b4f]">
-                Key Insights
-              </h2>
-
-              <p className="text-sm text-[#718092]">
-                AI-generated performance summary
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-[#dce9df] bg-[#f3faf5] p-4">
-              <p className="text-sm font-semibold text-[#456b57]">
-                Strong Overall Performance
-              </p>
-
-              <p className="mt-2 text-xs leading-5 text-[#647a6c]">
-                Student performance improved by 4.2% compared with the previous
-                semester.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-[#f1e4be] bg-[#fff9e9] p-4">
-              <p className="text-sm font-semibold text-[#8b6b30]">
-                Operating Systems Needs Attention
-              </p>
-
-              <p className="mt-2 text-xs leading-5 text-[#897b59]">
-                This subject has the lowest average score and may require
-                additional academic support.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-[#e1e4ef] bg-[#f6f7fb] p-4">
-              <p className="text-sm font-semibold text-[#596589]">
-                High Performing Students
-              </p>
-
-              <p className="mt-2 text-xs leading-5 text-[#748095]">
-                50% of evaluated students achieved A or A+ grades this
-                semester.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    </main>
   );
 }

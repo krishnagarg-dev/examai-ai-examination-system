@@ -1,19 +1,35 @@
+
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
 
 const BACKEND_URL =
-  process.env.BACKEND_URL || "https://examai-backend-rge5.onrender.com";
+  process.env.BACKEND_URL || "http://localhost:5000";
+
+async function getAuthToken() {
+  const cookieStore = await cookies();
+  return cookieStore.get("examai-token")?.value;
+}
+
+async function readResponse(response: Response) {
+  const text = await response.text();
+
+  if (!text) return {};
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: text };
+  }
+}
 
 export async function GET() {
   try {
-    const token = (await import("next/headers")).cookies();
-
-    const cookieStore = await token;
-    const authToken = cookieStore.get("examai-token")?.value;
+    const authToken = await getAuthToken();
 
     if (!authToken) {
       return NextResponse.json(
         { message: "Unauthorized" },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -21,12 +37,11 @@ export async function GET() {
       method: "GET",
       headers: {
         Authorization: `Bearer ${authToken}`,
-        "Content-Type": "application/json",
       },
       cache: "no-store",
     });
 
-    const data = await response.json();
+    const data = await readResponse(response);
 
     return NextResponse.json(data, {
       status: response.status,
@@ -36,25 +51,23 @@ export async function GET() {
 
     return NextResponse.json(
       { message: "Failed to fetch exams" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-
-    const { cookies } = await import("next/headers");
-    const cookieStore = await cookies();
-    const authToken = cookieStore.get("examai-token")?.value;
+    const authToken = await getAuthToken();
 
     if (!authToken) {
       return NextResponse.json(
         { message: "Unauthorized" },
-        { status: 401 }
+        { status: 401 },
       );
     }
+
+    const body = await request.json();
 
     const response = await fetch(`${BACKEND_URL}/exams`, {
       method: "POST",
@@ -65,7 +78,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify(body),
     });
 
-    const data = await response.json();
+    const data = await readResponse(response);
 
     return NextResponse.json(data, {
       status: response.status,
@@ -75,7 +88,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       { message: "Failed to create exam" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

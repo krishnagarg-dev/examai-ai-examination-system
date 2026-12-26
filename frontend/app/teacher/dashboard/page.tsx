@@ -1,17 +1,181 @@
-﻿"use client";
+﻿
+"use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import LiveClock from "../../../components/LiveClock";
+import {
+  BookOpen,
+  CalendarDays,
+  ClipboardList,
+  Clock3,
+  FileText,
+  Plus,
+  Users,
+  BarChart3,
+  ArrowRight,
+  RefreshCw,
+} from "lucide-react";
+import TeacherLayout from "../../../components/teacher/TeacherLayout";
+
+type Exam = {
+  _id: string;
+  title: string;
+  code: string;
+  subject?: string;
+  startTime: string;
+  endTime: string;
+  duration?: number;
+  totalMarks?: number;
+  totalQuestions?: number;
+  questions?: unknown[];
+  status: string;
+};
+
+type Question = {
+  _id: string;
+};
+
+type DashboardStats = {
+  exams: number;
+  scheduled: number;
+  drafts: number;
+  questions: number;
+};
+
+function getArray<T>(data: any, key: string): T[] {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.[key])) return data[key];
+  if (Array.isArray(data?.data)) return data.data;
+  return [];
+}
+
+function getExamStatus(exam: Exam) {
+  const now = Date.now();
+  const start = new Date(exam.startTime).getTime();
+  const end = new Date(exam.endTime).getTime();
+
+  if (exam.status === "draft") return "Draft";
+  if (exam.status === "completed" || end <= now) return "Completed";
+  if (start <= now && end > now) return "Live";
+  if (exam.status === "scheduled") return "Scheduled";
+
+  return exam.status || "Unknown";
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function formatTime(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export default function TeacherDashboardPage() {
   const router = useRouter();
 
   const [userName, setUserName] = useState("Teacher");
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [stats, setStats] = useState<DashboardStats>({
+    exams: 0,
+    scheduled: 0,
+    drafts: 0,
+    questions: 0,
+  });
+
+  const loadDashboard = useCallback(async () => {
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const [examResponse, questionResponse] = await Promise.all([
+        fetch("/api/exams", {
+          credentials: "include",
+          cache: "no-store",
+        }),
+        fetch("/api/questions", {
+          credentials: "include",
+          cache: "no-store",
+        }),
+      ]);
+
+      if (!examResponse.ok || !questionResponse.ok) {
+        throw new Error("Unable to load dashboard data.");
+      }
+
+      const [examData, questionData] = await Promise.all([
+        examResponse.json(),
+        questionResponse.json(),
+      ]);
+
+      const examList = getArray<Exam>(examData, "exams");
+      const questionList = getArray<Question>(
+        questionData,
+        "questions",
+      );
+
+      const normalizedExams = examList.filter(
+        (exam) => exam && exam._id,
+      );
+
+      const now = Date.now();
+
+      const scheduled = normalizedExams.filter((exam) => {
+        const start = new Date(exam.startTime).getTime();
+        const end = new Date(exam.endTime).getTime();
+
+        return (
+          exam.status === "scheduled" &&
+          start > now &&
+          end > now
+        );
+      }).length;
+
+      const drafts = normalizedExams.filter(
+        (exam) => exam.status === "draft",
+      ).length;
+
+      setExams(normalizedExams);
+
+      setStats({
+        exams: normalizedExams.length,
+        scheduled,
+        drafts,
+        questions: questionList.length,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load dashboard data.",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const verifyTeacher = async () => {
+    let active = true;
+
+    const initialize = async () => {
       try {
         const response = await fetch("/api/auth/teacher-me", {
           method: "GET",
@@ -31,550 +195,358 @@ export default function TeacherDashboardPage() {
           return;
         }
 
-        setUserName(data.user?.name || "Teacher");
+        if (!active) return;
+
+        setUserName(data.user.name || "Teacher");
         setIsCheckingAuth(false);
+
+        await loadDashboard();
       } catch {
         router.replace("/teacher/login");
       }
     };
 
-    verifyTeacher();
-  }, [router]);
+    initialize();
 
-  const handleLogout = () => {
-    localStorage.removeItem("user");
-    localStorage.removeItem("rememberMe");
+    return () => {
+      active = false;
+    };
+  }, [router, loadDashboard]);
 
-    router.push("/teacher/login");
-  };
-
-  const navItems = [
-    { icon: "âŒ‚", label: "Dashboard", href: "/teacher/dashboard" },
-    { icon: "â–£", label: "My Exams", href: "/teacher/exams" },
-    { icon: "ï¼‹", label: "Create Exam", href: "/teacher/create-exam" },
-    { icon: "â—‰", label: "Questions", href: "/teacher/questions" },
-    { icon: "â—‰", label: "Students", href: "/teacher/students" },
-    { icon: "â–¥", label: "Results", href: "/teacher/results" },
-  ];
+  const upcomingExams = useMemo(() => {
+    return exams
+      .filter((exam) => getExamStatus(exam) === "Scheduled")
+      .sort(
+        (a, b) =>
+          new Date(a.startTime).getTime() -
+          new Date(b.startTime).getTime(),
+      )
+      .slice(0, 5);
+  }, [exams]);
 
   if (isCheckingAuth) {
-    return null;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f7f8fc]">
+        <div className="text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-[#716bb0]/20 border-t-[#716bb0]" />
+          <p className="mt-3 text-sm text-slate-500">
+            Loading teacher portal...
+          </p>
+        </div>
+      </div>
+    );
   }
 
+  const statCards = [
+    {
+      label: "My Exams",
+      value: stats.exams,
+      note: `${stats.scheduled} scheduled · ${stats.drafts} drafts`,
+      icon: ClipboardList,
+    },
+    {
+      label: "Questions",
+      value: stats.questions,
+      note: "In your question bank",
+      icon: BookOpen,
+    },
+    {
+      label: "Students",
+      value: "—",
+      note: "Student statistics not connected",
+      icon: Users,
+    },
+    {
+      label: "Average Score",
+      value: "—",
+      note: "Published result data not connected",
+      icon: BarChart3,
+    },
+  ];
+
+  const quickActions = [
+    {
+      title: "Create Examination",
+      description: "Create and schedule a new exam",
+      href: "/teacher/create-exam",
+      icon: Plus,
+    },
+    {
+      title: "Question Bank",
+      description: "Manage your examination questions",
+      href: "/teacher/questions",
+      icon: BookOpen,
+    },
+    {
+      title: "View Results",
+      description: "Review student examination results",
+      href: "/teacher/results",
+      icon: BarChart3,
+    },
+    {
+      title: "Manage Students",
+      description: "View and monitor assigned students",
+      href: "/teacher/students",
+      icon: Users,
+    },
+  ];
+
   return (
-    <main className="min-h-screen bg-[#f7f8fc] text-slate-700">
-      <div className="flex min-h-screen">
-        {/* Sidebar */}
-        <aside className="w-64 bg-white border-r border-slate-200 flex flex-col">
-          <div className="px-6 py-6 border-b border-slate-100">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#6f6ca8] text-white flex items-center justify-center shadow-sm">
-                âœ¦
-              </div>
+    <TeacherLayout
+      title="Teacher Dashboard"
+      subtitle="Overview of your examination activities"
+      userName={userName}
+    >
+      {/* Welcome section */}
+      <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div>
+          <p className="text-xs font-semibold tracking-wider text-[#716bb0]">
+            TEACHER DASHBOARD
+          </p>
 
-              <div>
-                <h1 className="font-bold text-slate-800 text-lg">
-                  ExamAI
-                </h1>
+          <h1 className="mt-2 text-2xl font-bold text-slate-800 sm:text-3xl">
+            Welcome back, {userName}! 👋
+          </h1>
 
-                <p className="text-xs text-slate-400">
-                  AI Examination System
-                </p>
-              </div>
-            </div>
-          </div>
+          <p className="mt-2 text-sm text-slate-500">
+            Manage examinations, questions, students and results.
+          </p>
+        </div>
 
-          <div className="px-4 pt-6">
-            <p className="px-3 text-[10px] font-semibold tracking-widest text-slate-400 mb-3">
-              MAIN MENU
-            </p>
+        <button
+          type="button"
+          onClick={() => router.push("/teacher/create-exam")}
+          className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#716bb0] px-5 text-sm font-semibold text-white transition hover:bg-[#625c9f]"
+        >
+          <Plus size={17} />
+          Create New Exam
+        </button>
+      </div>
 
-            <nav className="space-y-1">
-              {navItems.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => router.push(item.href)}
-                  className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-left transition ${
-                    item.href === "/teacher/dashboard"
-                      ? "bg-[#6f6ca8]/10 text-[#6f6ca8] font-semibold"
-                      : "text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                  }`}
-                >
-                  <span className="w-5 text-center">
-                    {item.icon}
-                  </span>
+      {/* Error */}
+      {error && (
+        <div className="mb-6 flex flex-col justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600 sm:flex-row sm:items-center">
+          <span>{error}</span>
 
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="flex items-center gap-2 font-semibold"
+          >
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Statistics */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {statCards.map((item) => {
+          const Icon = item.icon;
+
+          return (
+            <div
+              key={item.label}
+              className="rounded-2xl border border-slate-200 bg-white p-5"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-500">
                   {item.label}
-                </button>
-              ))}
-            </nav>
-          </div>
+                </span>
 
-          <div className="px-4 pt-8">
-            <p className="px-3 text-[10px] font-semibold tracking-widest text-slate-400 mb-3">
-              OTHER
-            </p>
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-[#716bb0]">
+                  <Icon size={19} />
+                </div>
+              </div>
 
-            <nav className="space-y-1">
-              <button
-                type="button"
-                onClick={() => router.push("/teacher/profile")}
-                className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-              >
-                <span className="w-5 text-center">â—Œ</span>
-                Profile
-              </button>
+              <h2 className="mt-4 text-3xl font-bold text-slate-800">
+                {isLoading ? "..." : item.value}
+              </h2>
 
-              <button
-                type="button"
-                onClick={() => router.push("/teacher/settings")}
-                className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-              >
-                <span className="w-5 text-center">âš™</span>
-                Settings
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-slate-500 hover:bg-red-50 hover:text-red-500"
-              >
-                <span className="w-5 text-center">â†ª</span>
-                Logout
-              </button>
-            </nav>
-          </div>
-
-          <div className="mt-auto p-4">
-            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4">
-              <p className="text-xs text-slate-400">
-                Teacher Portal
-              </p>
-
-              <p className="mt-1 text-sm font-semibold text-slate-700">
-                Manage your examinations
+              <p className="mt-2 text-xs text-slate-400">
+                {item.note}
               </p>
             </div>
+          );
+        })}
+      </div>
+
+      {/* Main dashboard sections */}
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
+        {/* Upcoming examinations */}
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white xl:col-span-2">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-5 sm:px-6">
+            <div>
+              <h2 className="text-base font-bold text-slate-800">
+                Upcoming Examinations
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Your scheduled examinations
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => router.push("/teacher/exams")}
+              className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[#716bb0] hover:underline"
+            >
+              View All
+              <ArrowRight size={14} />
+            </button>
           </div>
-        </aside>
 
-        {/* Main */}
-        <section className="flex-1">
-          {/* Top bar */}
-          <header className="h-20 bg-white border-b border-slate-200 px-8 flex items-center justify-between">
-            <div className="text-sm text-slate-400">
-              Teacher Portal
+          {isLoading ? (
+            <div className="p-8 text-center text-sm text-slate-400">
+              Loading examinations...
             </div>
-
-            <div className="hidden text-sm text-[#6f6ca8] md:block">
-              <LiveClock />
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#6f6ca8]/10 text-[#6f6ca8] flex items-center justify-center font-semibold">
-                {userName
-                  .split(" ")
-                  .map((word) => word[0])
-                  .join("")
-                  .slice(0, 2)
-                  .toUpperCase()}
+          ) : upcomingExams.length === 0 ? (
+            <div className="px-5 py-12 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-violet-50 text-[#716bb0]">
+                <CalendarDays size={22} />
               </div>
 
-              <div>
-                <p className="text-sm font-semibold text-slate-700">
-                  {userName}
-                </p>
+              <p className="mt-4 text-sm font-semibold text-slate-700">
+                No upcoming examinations
+              </p>
 
-                <p className="text-xs text-slate-400">
-                  Teacher
-                </p>
-              </div>
-            </div>
-          </header>
-          <div className="p-8">
-            {/* Heading */}
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-8">
-              <div>
-                <p className="text-xs font-semibold tracking-widest text-[#6f6ca8] mb-2">
-                  TEACHER DASHBOARD
-                </p>
-
-                <h2 className="text-3xl font-bold text-slate-800">
-                  Welcome back, {userName}! ðŸ‘‹
-                </h2>
-
-                <p className="text-sm text-slate-500 mt-2">
-                  Manage examinations, questions, students and results.
-                </p>
-              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                Scheduled future examinations will appear here.
+              </p>
 
               <button
                 type="button"
                 onClick={() => router.push("/teacher/create-exam")}
-                className="px-5 py-3 rounded-xl bg-[#6f6ca8] text-white text-sm font-semibold shadow-sm hover:opacity-90 transition"
+                className="mt-4 text-sm font-semibold text-[#716bb0] hover:underline"
               >
-                ï¼‹ Create New Exam
+                Create an examination
               </button>
             </div>
-
-            {/* Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-              <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">
-                    My Exams
-                  </span>
-                  <span className="text-[#6f6ca8]">â–£</span>
-                </div>
-
-                <h3 className="text-3xl font-bold text-slate-800 mt-4">
-                  12
-                </h3>
-
-                <p className="text-xs text-slate-400 mt-2">
-                  4 scheduled
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">
-                    Questions
-                  </span>
-                  <span className="text-[#6f6ca8]">â—‰</span>
-                </div>
-
-                <h3 className="text-3xl font-bold text-slate-800 mt-4">
-                  186
-                </h3>
-
-                <p className="text-xs text-slate-400 mt-2">
-                  Across all exams
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">
-                    Students
-                  </span>
-                  <span className="text-[#6f6ca8]">â—‰</span>
-                </div>
-
-                <h3 className="text-3xl font-bold text-slate-800 mt-4">
-                  324
-                </h3>
-
-                <p className="text-xs text-emerald-500 mt-2">
-                  +24 this month
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">
-                    Average Score
-                  </span>
-                  <span className="text-[#6f6ca8]">â†—</span>
-                </div>
-
-                <h3 className="text-3xl font-bold text-slate-800 mt-4">
-                  84.6%
-                </h3>
-
-                <p className="text-xs text-emerald-500 mt-2">
-                  +6.2% improvement
-                </p>
-              </div>
-            </div>
-
-            {/* Content grid */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
-              {/* Upcoming exams */}
-              <div className="xl:col-span-2 bg-white border border-slate-200 rounded-2xl">
-                <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold text-slate-800">
-                      Upcoming Examinations
-                    </h3>
-
-                    <p className="text-xs text-slate-400 mt-1">
-                      Your scheduled examinations
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => router.push("/teacher/exams")}
-                    className="text-xs text-[#6f6ca8] font-semibold"
-                  >
-                    View All
-                  </button>
-                </div>
-
-                <div className="divide-y divide-slate-100">
-                  <div className="px-6 py-5 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-11 h-11 rounded-xl bg-[#6f6ca8]/10 text-[#6f6ca8] flex items-center justify-center">
-                        â–£
-                      </div>
-
-                      <div>
-                        <h4 className="text-sm font-semibold text-slate-700">
-                          Data Structures & Algorithms
-                        </h4>
-
-                        <p className="text-xs text-slate-400 mt-1">
-                          MCA-301 â€¢ 28 Sep 2026 â€¢ 10:00 AM
-                        </p>
-                      </div>
-                    </div>
-
-                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-600">
-                      Upcoming
-                    </span>
-                  </div>
-
-                  <div className="px-6 py-5 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-11 h-11 rounded-xl bg-[#6f6ca8]/10 text-[#6f6ca8] flex items-center justify-center">
-                        â–£
-                      </div>
-
-                      <div>
-                        <h4 className="text-sm font-semibold text-slate-700">
-                          Database Management System
-                        </h4>
-
-                        <p className="text-xs text-slate-400 mt-1">
-                          MCA-302 â€¢ 30 Sep 2026 â€¢ 02:00 PM
-                        </p>
-                      </div>
-                    </div>
-
-                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-600">
-                      Scheduled
-                    </span>
-                  </div>
-
-                  <div className="px-6 py-5 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-11 h-11 rounded-xl bg-[#6f6ca8]/10 text-[#6f6ca8] flex items-center justify-center">
-                        â–£
-                      </div>
-
-                      <div>
-                        <h4 className="text-sm font-semibold text-slate-700">
-                          Computer Networks
-                        </h4>
-
-                        <p className="text-xs text-slate-400 mt-1">
-                          MCA-303 â€¢ 02 Oct 2026 â€¢ 11:00 AM
-                        </p>
-                      </div>
-                    </div>
-
-                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
-                      Draft
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick actions */}
-              <div className="bg-white border border-slate-200 rounded-2xl">
-                <div className="px-6 py-5 border-b border-slate-100">
-                  <h3 className="font-semibold text-slate-800">
-                    Quick Actions
-                  </h3>
-
-                  <p className="text-xs text-slate-400 mt-1">
-                    Common teacher actions
-                  </p>
-                </div>
-
-                <div className="p-5 space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => router.push("/teacher/create-exam")}
-                    className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-[#6f6ca8]/30 hover:bg-[#6f6ca8]/5 transition"
-                  >
-                    <p className="text-sm font-semibold text-slate-700">
-                      ï¼‹ Create Examination
-                    </p>
-
-                    <p className="text-xs text-slate-400 mt-1">
-                      Create and schedule a new exam
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => router.push("/teacher/questions")}
-                    className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-[#6f6ca8]/30 hover:bg-[#6f6ca8]/5 transition"
-                  >
-                    <p className="text-sm font-semibold text-slate-700">
-                      â—‰ Question Bank
-                    </p>
-
-                    <p className="text-xs text-slate-400 mt-1">
-                      Manage your examination questions
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => router.push("/teacher/results")}
-                    className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-[#6f6ca8]/30 hover:bg-[#6f6ca8]/5 transition"
-                  >
-                    <p className="text-sm font-semibold text-slate-700">
-                      â–¥ View Results
-                    </p>
-
-                    <p className="text-xs text-slate-400 mt-1">
-                      Review student examination results
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => router.push("/teacher/students")}
-                    className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-[#6f6ca8]/30 hover:bg-[#6f6ca8]/5 transition"
-                  >
-                    <p className="text-sm font-semibold text-slate-700">
-                      â—‰ Manage Students
-                    </p>
-
-                    <p className="text-xs text-slate-400 mt-1">
-                      View and monitor assigned students
-                    </p>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Recent results */}
-            <div className="bg-white border border-slate-200 rounded-2xl mt-6">
-              <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <h3 className="font-semibold text-slate-800">
-                    Recent Results
-                  </h3>
-
-                  <p className="text-xs text-slate-400 mt-1">
-                    Latest student performance
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => router.push("/teacher/results")}
-                  className="text-xs text-[#6f6ca8] font-semibold"
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {upcomingExams.map((exam) => (
+                <div
+                  key={exam._id}
+                  className="flex items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50 sm:px-6"
                 >
-                  View All
+                  <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-[#716bb0]">
+                      <FileText size={19} />
+                    </div>
+
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-semibold text-slate-700">
+                        {exam.title}
+                      </h3>
+
+                      <p className="mt-1 text-xs text-slate-400">
+                        {exam.code} · {formatDate(exam.startTime)}
+                      </p>
+
+                      <p className="mt-1 text-xs text-slate-400">
+                        {formatTime(exam.startTime)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-semibold text-blue-600">
+                    Scheduled
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Quick actions */}
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-100 px-5 py-5">
+            <h2 className="text-base font-bold text-slate-800">
+              Quick Actions
+            </h2>
+
+            <p className="mt-1 text-xs text-slate-400">
+              Common teacher actions
+            </p>
+          </div>
+
+          <div className="space-y-3 p-4">
+            {quickActions.map((item) => {
+              const Icon = item.icon;
+
+              return (
+                <button
+                  key={item.href}
+                  type="button"
+                  onClick={() => router.push(item.href)}
+                  className="group flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left transition hover:border-[#716bb0]/40 hover:bg-violet-50/50"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-[#716bb0] transition group-hover:bg-white">
+                    <Icon size={18} />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-700">
+                      {item.title}
+                    </p>
+
+                    <p className="mt-1 text-xs text-slate-400">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <ArrowRight
+                    size={15}
+                    className="shrink-0 text-slate-300 transition group-hover:text-[#716bb0]"
+                  />
                 </button>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-slate-400 border-b border-slate-100">
-                      <th className="px-6 py-4 font-medium">
-                        Examination
-                      </th>
-
-                      <th className="px-6 py-4 font-medium">
-                        Students
-                      </th>
-
-                      <th className="px-6 py-4 font-medium">
-                        Average
-                      </th>
-
-                      <th className="px-6 py-4 font-medium">
-                        Status
-                      </th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    <tr className="border-b border-slate-100 last:border-0">
-                      <td className="px-6 py-4 text-slate-700 font-medium">
-                        Web Technologies
-                      </td>
-
-                      <td className="px-6 py-4 text-slate-500">
-                        48
-                      </td>
-
-                      <td className="px-6 py-4 text-slate-700 font-semibold">
-                        86.4%
-                      </td>
-
-                      <td className="px-6 py-4">
-                        <span className="px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-600">
-                          Completed
-                        </span>
-                      </td>
-                    </tr>
-
-                    <tr className="border-b border-slate-100 last:border-0">
-                      <td className="px-6 py-4 text-slate-700 font-medium">
-                        Operating Systems
-                      </td>
-
-                      <td className="px-6 py-4 text-slate-500">
-                        52
-                      </td>
-
-                      <td className="px-6 py-4 text-slate-700 font-semibold">
-                        81.8%
-                      </td>
-
-                      <td className="px-6 py-4">
-                        <span className="px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-600">
-                          Completed
-                        </span>
-                      </td>
-                    </tr>
-
-                    <tr>
-                      <td className="px-6 py-4 text-slate-700 font-medium">
-                        Database Management System
-                      </td>
-
-                      <td className="px-6 py-4 text-slate-500">
-                        58
-                      </td>
-
-                      <td className="px-6 py-4 text-slate-700 font-semibold">
-                        â€”
-                      </td>
-
-                      <td className="px-6 py-4">
-                        <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-600">
-                          Upcoming
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="mt-8 text-center text-xs text-slate-400">
-              ExamAI â€¢ AI-Powered Examination System
-            </div>
+              );
+            })}
           </div>
         </section>
       </div>
-    </main>
+
+      {/* Recent results */}
+      <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-5 sm:px-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-800">
+              Recent Results
+            </h2>
+
+            <p className="mt-1 text-xs text-slate-400">
+              Latest student performance
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => router.push("/teacher/results")}
+            className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[#716bb0] hover:underline"
+          >
+            View All
+            <ArrowRight size={14} />
+          </button>
+        </div>
+
+        <div className="px-5 py-12 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
+            <BarChart3 size={22} />
+          </div>
+
+          <p className="mt-4 text-sm font-semibold text-slate-600">
+            No verified result data available
+          </p>
+
+          <p className="mt-2 text-xs text-slate-400">
+            Results will appear here once submissions are evaluated
+            and published.
+          </p>
+        </div>
+      </section>
+
+      <div className="mt-8 pb-2 text-center text-xs text-slate-400">
+        ExamAI · AI-Powered Examination System
+      </div>
+    </TeacherLayout>
   );
 }
-
-
-
-
-

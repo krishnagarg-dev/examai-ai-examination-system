@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 
 import { ExamsService } from './exams.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -13,19 +23,38 @@ export class ExamsController {
 
   @Post()
   @Roles('admin', 'teacher')
-  async create(@Body() createExamDto: any, @CurrentUser() user: any) {
-    return this.examsService.create(createExamDto, user.id);
+  create(@Body() dto: any, @CurrentUser() user: any) {
+    return this.examsService.create(dto, {
+      id: user.id,
+      role: user.role,
+    });
   }
 
   @Get()
   @Roles('admin', 'teacher', 'student')
-  async findAll(@CurrentUser() user: any) {
+  findAll(@CurrentUser() user: any) {
     return this.examsService.findAll(user);
   }
 
   @Get(':id')
   @Roles('admin', 'teacher', 'student')
-  async findOne(@Param('id') id: string) {
-    return this.examsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.examsService.findOne(id, user);
+  }
+
+  @Patch(':id')
+  @Roles('admin', 'teacher')
+  update(
+    @Param('id') id: string,
+    @Body() dto: any,
+    @CurrentUser() user: any,
+  ) {
+    return this.examsService.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @Roles('admin', 'teacher')
+  remove(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.examsService.remove(id, user);
   }
 }

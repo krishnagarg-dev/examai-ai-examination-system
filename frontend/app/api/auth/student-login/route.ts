@@ -1,19 +1,39 @@
-import { NextResponse } from "next/server";
 
-export async function POST(request: Request) {
+import { NextRequest, NextResponse } from "next/server";
+
+export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
+    if (!body.email || !body.password) {
+      return NextResponse.json(
+        { message: "Email and password are required." },
+        { status: 400 }
+      );
+    }
+
+    const backendUrl = process.env.BACKEND_URL;
+
+    if (!backendUrl) {
+      return NextResponse.json(
+        { message: "BACKEND_URL is not configured." },
+        { status: 500 }
+      );
+    }
+
     const backendResponse = await fetch(
-      `${process.env.BACKEND_URL}/auth/login`,
+      `${backendUrl}/auth/login`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          email: body.email,
+          password: body.password,
+        }),
         cache: "no-store",
-      },
+      }
     );
 
     const data = await backendResponse.json();
@@ -26,13 +46,8 @@ export async function POST(request: Request) {
 
     if (data.user?.role !== "student") {
       return NextResponse.json(
-        {
-          message:
-            "This account is not authorized for the student portal.",
-        },
-        {
-          status: 403,
-        },
+        { message: "Please use a student account to sign in." },
+        { status: 403 }
       );
     }
 
@@ -51,15 +66,11 @@ export async function POST(request: Request) {
 
     return response;
   } catch (error) {
-    console.error("Student login route error:", error);
+    console.error("Student login error:", error);
 
     return NextResponse.json(
-      {
-        message: "Unable to connect to authentication server.",
-      },
-      {
-        status: 500,
-      },
+      { message: "Unable to connect to login service." },
+      { status: 500 }
     );
   }
 }

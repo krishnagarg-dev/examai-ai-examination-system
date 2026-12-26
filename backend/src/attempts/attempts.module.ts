@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
@@ -6,6 +5,7 @@ import { AttemptsController } from './attempts.controller';
 import { AttemptsService } from './attempts.service';
 import { Attempt, AttemptSchema } from './schemas/attempt.schema';
 import { FaceIdentityModule } from '../face-identity/face-identity.module';
+import { ExamsModule } from '../exams/exams.module';
 
 @Module({
   imports: [
@@ -16,6 +16,7 @@ import { FaceIdentityModule } from '../face-identity/face-identity.module';
       },
     ]),
     FaceIdentityModule,
+    ExamsModule,
   ],
   controllers: [AttemptsController],
   providers: [AttemptsService],

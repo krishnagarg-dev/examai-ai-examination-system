@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -7,24 +8,24 @@ import { useParams, useRouter } from "next/navigation";
 export default function ProctoringVerificationPage() {
   const params = useParams<{ examId: string }>();
   const router = useRouter();
-
   const examId = params.examId;
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState("Checking...");
-  const [microphoneStatus, setMicrophoneStatus] =
-    useState("Checking...");
-  const [faceStatus, setFaceStatus] =
-    useState("Waiting for camera...");
+  const [microphoneStatus, setMicrophoneStatus] = useState("Checking...");
+  const [faceStatus, setFaceStatus] = useState("Waiting for camera...");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [faceVerified, setFaceVerified] = useState(false);
+  const [verificationLoading, setVerificationLoading] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState("");
 
   useEffect(() => {
     let cancelled = false;
 
-    const startVerification = async () => {
+    const startCamera = async () => {
       try {
         setLoading(true);
         setError("");
@@ -34,23 +35,21 @@ export default function ProctoringVerificationPage() {
           !navigator.mediaDevices.getUserMedia
         ) {
           throw new Error(
-            "Camera and microphone access is not supported by this browser.",
+            "Camera and microphone access is not supported by this browser."
           );
         }
 
-        const stream =
-          await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: "user",
-            },
-            audio: true,
-          });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          },
+          audio: true,
+        });
 
         if (cancelled) {
-          stream
-            .getTracks()
-            .forEach((track) => track.stop());
-
+          stream.getTracks().forEach((track) => track.stop());
           return;
         }
 
@@ -58,109 +57,61 @@ export default function ProctoringVerificationPage() {
 
         const video = videoRef.current;
 
-        if (video) {
-          video.srcObject = stream;
-          video.autoplay = true;
-          video.muted = true;
-          video.playsInline = true;
-
-          video.setAttribute("autoplay", "");
-          video.setAttribute("muted", "");
-          video.setAttribute("playsinline", "");
-
-          if (video.readyState < 2) {
-            await new Promise<void>((resolve) => {
-              const handleMetadata = () => {
-                video.removeEventListener(
-                  "loadedmetadata",
-                  handleMetadata,
-                );
-                resolve();
-              };
-
-              video.addEventListener(
-                "loadedmetadata",
-                handleMetadata,
-                { once: true },
-              );
-            });
-          }
-
-          try {
-            await video.play();
-          } catch (playError) {
-            console.warn(
-              "[ExamAI] Camera preview play failed:",
-              playError,
-            );
-          }
+        if (!video) {
+          throw new Error("Camera preview could not be initialized.");
         }
 
-        const videoTrack =
-          stream.getVideoTracks()[0];
+        video.srcObject = stream;
+        video.autoplay = true;
+        video.muted = true;
+        video.playsInline = true;
 
-        const audioTrack =
-          stream.getAudioTracks()[0];
+        await video.play();
 
-        setCameraStatus(
-          videoTrack
-            ? "Camera connected"
-            : "Camera unavailable",
-        );
+        if (cancelled) return;
 
+        const videoTrack = stream.getVideoTracks()[0];
+        const audioTrack = stream.getAudioTracks()[0];
+
+        if (!videoTrack || !videoTrack.enabled) {
+          throw new Error("Camera is unavailable.");
+        }
+
+        setCameraStatus("Camera connected");
         setMicrophoneStatus(
-          audioTrack
+          audioTrack?.enabled
             ? "Microphone connected"
-            : "Microphone unavailable",
+            : "Microphone unavailable"
         );
-
-        // Actual face verification is performed
-        // on the attempt page by the AI proctoring hook.
-        setFaceStatus(
-          videoTrack
-            ? "Camera ready"
-            : "Unable to verify",
-        );
-
-        setLoading(false);
+        setFaceStatus("Ready for identity verification");
       } catch (err) {
-        console.error(
-          "[ExamAI] Pre-exam camera error:",
-          err,
-        );
+        console.error("[ExamAI] Camera initialization error:", err);
+
+        if (cancelled) return;
 
         setError(
           err instanceof Error
             ? err.message
-            : "Camera or microphone access was denied. Please allow permissions and try again.",
+            : "Camera or microphone access failed."
         );
 
-        setCameraStatus(
-          "Camera unavailable",
-        );
-
-        setMicrophoneStatus(
-          "Microphone unavailable",
-        );
-
-        setFaceStatus(
-          "Unable to verify",
-        );
-
-        setLoading(false);
+        setCameraStatus("Camera unavailable");
+        setMicrophoneStatus("Microphone unavailable");
+        setFaceStatus("Unable to verify");
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    void startVerification();
+    void startCamera();
 
     return () => {
       cancelled = true;
 
       if (streamRef.current) {
-        streamRef.current
-          .getTracks()
-          .forEach((track) => track.stop());
-
+        streamRef.current.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
       }
 
@@ -171,21 +122,98 @@ export default function ProctoringVerificationPage() {
     };
   }, []);
 
+  const handleFaceVerification = async () => {
+    try {
+      setVerificationLoading(true);
+      setVerificationMessage("");
+      setFaceVerified(false);
+      setFaceStatus("Verifying identity...");
+
+      const video = videoRef.current;
+
+      if (
+        !video ||
+        video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+        !video.videoWidth ||
+        !streamRef.current?.getVideoTracks()[0]?.enabled
+      ) {
+        throw new Error("Camera is not ready. Please retry.");
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.min(video.videoWidth, 640);
+      canvas.height = Math.round(
+        (video.videoHeight / video.videoWidth) * canvas.width
+      );
+
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Unable to capture camera frame.");
+      }
+
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const frameData = canvas.toDataURL("image/jpeg", 0.7);
+
+      const response = await fetch("/api/face-identity/verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({
+          examId,
+          frameData,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || data.verified !== true) {
+        throw new Error(
+          data.message || "Face verification failed. Please try again."
+        );
+      }
+
+      setFaceVerified(true);
+      setFaceStatus("Identity verified");
+      setVerificationMessage(
+        "Your registered face has been successfully verified."
+      );
+    } catch (err) {
+      console.error("[ExamAI] Face verification error:", err);
+
+      setFaceVerified(false);
+      setFaceStatus("Verification failed");
+      setVerificationMessage(
+        err instanceof Error
+          ? err.message
+          : "Face verification failed. Please try again."
+      );
+    } finally {
+      setVerificationLoading(false);
+    }
+  };
+
   const handleStartExam = async () => {
+    if (!faceVerified) {
+      setVerificationMessage(
+        "Please verify your face before starting the examination."
+      );
+      return;
+    }
+
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
       }
-    } catch (error) {
-      console.warn(
-        "[ExamAI] Fullscreen request failed:",
-        error,
-      );
-    } finally {
-      router.push(
-        `/student/exams/${examId}/attempt`,
-      );
+    } catch (err) {
+      console.warn("[ExamAI] Fullscreen request failed:", err);
     }
+
+    router.push(`/student/exams/${examId}/attempt`);
   };
 
   return (
@@ -205,10 +233,7 @@ export default function ProctoringVerificationPage() {
             </div>
 
             <div>
-              <h2 className="text-[16px] font-bold">
-                ExamAI
-              </h2>
-
+              <h2 className="text-[16px] font-bold">ExamAI</h2>
               <p className="text-[9px] text-[#8b94a3]">
                 AI Proctoring Verification
               </p>
@@ -228,8 +253,8 @@ export default function ProctoringVerificationPage() {
           </h1>
 
           <p className="mt-[8px] text-[14px] text-[#7d8796]">
-            Please verify your camera, microphone and examination
-            environment before starting.
+            Verify your registered identity, camera and microphone before
+            starting.
           </p>
         </div>
 
@@ -237,10 +262,7 @@ export default function ProctoringVerificationPage() {
           <div className="rounded-[24px] border border-[#e8eaf0] bg-white p-[24px]">
             <div className="mb-[18px] flex items-center justify-between">
               <div>
-                <h2 className="text-[19px] font-bold">
-                  Camera Preview
-                </h2>
-
+                <h2 className="text-[19px] font-bold">Camera Preview</h2>
                 <p className="mt-[5px] text-[12px] text-[#8b94a3]">
                   Make sure your face is clearly visible.
                 </p>
@@ -290,15 +312,11 @@ export default function ProctoringVerificationPage() {
             <div className="mt-[24px] space-y-[14px]">
               <div className="flex items-center justify-between rounded-[15px] bg-[#f7f8fc] p-[16px]">
                 <div>
-                  <h3 className="text-[13px] font-semibold">
-                    Camera
-                  </h3>
-
+                  <h3 className="text-[13px] font-semibold">Camera</h3>
                   <p className="mt-[4px] text-[11px] text-[#8b94a3]">
                     Webcam connection
                   </p>
                 </div>
-
                 <span className="text-[11px] font-semibold text-[#63a8b9]">
                   {cameraStatus}
                 </span>
@@ -306,15 +324,11 @@ export default function ProctoringVerificationPage() {
 
               <div className="flex items-center justify-between rounded-[15px] bg-[#f7f8fc] p-[16px]">
                 <div>
-                  <h3 className="text-[13px] font-semibold">
-                    Microphone
-                  </h3>
-
+                  <h3 className="text-[13px] font-semibold">Microphone</h3>
                   <p className="mt-[4px] text-[11px] text-[#8b94a3]">
                     Audio monitoring
                   </p>
                 </div>
-
                 <span className="text-[11px] font-semibold text-[#63a8b9]">
                   {microphoneStatus}
                 </span>
@@ -322,15 +336,11 @@ export default function ProctoringVerificationPage() {
 
               <div className="flex items-center justify-between rounded-[15px] bg-[#f7f8fc] p-[16px]">
                 <div>
-                  <h3 className="text-[13px] font-semibold">
-                    Face Detection
-                  </h3>
-
+                  <h3 className="text-[13px] font-semibold">Face Identity</h3>
                   <p className="mt-[4px] text-[11px] text-[#8b94a3]">
-                    AI identity verification
+                    Registered face matching
                   </p>
                 </div>
-
                 <span className="text-[11px] font-semibold text-[#63a8b9]">
                   {faceStatus}
                 </span>
@@ -338,15 +348,11 @@ export default function ProctoringVerificationPage() {
 
               <div className="flex items-center justify-between rounded-[15px] bg-[#f7f8fc] p-[16px]">
                 <div>
-                  <h3 className="text-[13px] font-semibold">
-                    Environment
-                  </h3>
-
+                  <h3 className="text-[13px] font-semibold">Environment</h3>
                   <p className="mt-[4px] text-[11px] text-[#8b94a3]">
                     Secure examination setup
                   </p>
                 </div>
-
                 <span className="text-[11px] font-semibold text-[#63a8b9]">
                   Ready
                 </span>
@@ -355,22 +361,41 @@ export default function ProctoringVerificationPage() {
 
             {error && (
               <button
-                onClick={() =>
-                  window.location.reload()
-                }
+                type="button"
+                onClick={() => window.location.reload()}
                 className="mt-[20px] w-full rounded-[13px] border border-[#63a8b9] px-[20px] py-[12px] text-[13px] font-semibold text-[#63a8b9]"
               >
                 Retry Verification
               </button>
             )}
 
-            {!error && !loading && (
+            {!error && !loading && !faceVerified && (
               <button
+                type="button"
+                onClick={handleFaceVerification}
+                disabled={verificationLoading}
+                className="mt-[24px] w-full rounded-[13px] bg-[#63a8b9] px-[20px] py-[14px] text-[13px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {verificationLoading
+                  ? "Verifying Face..."
+                  : "Verify My Face"}
+              </button>
+            )}
+
+            {faceVerified && (
+              <button
+                type="button"
                 onClick={handleStartExam}
                 className="mt-[24px] w-full rounded-[13px] bg-[#63a8b9] px-[20px] py-[14px] text-[13px] font-semibold text-white transition hover:opacity-90"
               >
                 Start Examination
               </button>
+            )}
+
+            {verificationMessage && (
+              <p className="mt-[14px] text-center text-[11px] text-[#667386]">
+                {verificationMessage}
+              </p>
             )}
 
             <p className="mt-[14px] text-center text-[10px] leading-[1.6] text-[#a0a7b3]">

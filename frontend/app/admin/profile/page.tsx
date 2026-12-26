@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 export default function ProfilePage() {
+  const router = useRouter();
   const [editMode, setEditMode] = useState(false);
   const [activeTab, setActiveTab] = useState("Profile");
 
@@ -27,10 +30,63 @@ export default function ProfilePage() {
     setEditMode(false);
   };
 
+  const navItems = [
+    ["Dashboard", "/admin/dashboard", "▦"],
+    ["Exams", "/admin/exams", "▤"],
+    ["Students", "/admin/students", "♙"],
+    ["Teachers", "/admin/teachers", "♧"],
+    ["Live Proctoring", "/admin/live-proctoring", "◉"],
+    ["Results", "/admin/results", "▣"],
+    ["Analytics", "/admin/analytics", "▥"],
+    ["Profile", "/admin/profile", "◎"],
+    ["Settings", "/admin/settings", "⚙"],
+  ];
+
+  const logout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } finally {
+      router.replace("/login");
+    }
+  };
+
   return (
-    <main
+    <div style={{ minHeight: "100vh", background: "#f7f8fb" }}>
+      <aside className="admin-profile-sidebar" style={{
+        position: "fixed", inset: "0 auto 0 0", width: "250px", zIndex: 20,
+        display: "flex", flexDirection: "column", background: "#fff",
+        borderRight: "1px solid #e2e8f0", fontFamily: "Arial, sans-serif"
+      }}>
+        <div style={{ height: "76px", display: "flex", alignItems: "center", gap: "12px", padding: "0 24px", borderBottom: "1px solid #eef2f6" }}>
+          <div style={{ width: "40px", height: "40px", display: "grid", placeItems: "center", borderRadius: "12px", background: "#5f97a8", color: "#fff", fontWeight: 700, fontSize: "18px" }}>E</div>
+          <div><div style={{ fontSize: "17px", fontWeight: 700, color: "#34465a" }}>ExamAI</div><div style={{ fontSize: "10px", letterSpacing: "2px", color: "#8a98a8" }}>ADMIN PORTAL</div></div>
+        </div>
+        <div style={{ padding: "28px 20px 10px", fontSize: "10px", letterSpacing: "2px", fontWeight: 700, color: "#94a3b8" }}>WORKSPACE</div>
+        <nav style={{ padding: "0 12px", flex: 1 }}>
+          {navItems.map(([label, href, icon]) => {
+            const active = label === "Profile";
+            return <Link key={label} href={href} style={{
+              display: "flex", alignItems: "center", gap: "12px", padding: "12px 14px",
+              marginBottom: "4px", borderRadius: "10px", textDecoration: "none",
+              fontSize: "13px", fontWeight: 600,
+              color: active ? "#456d7b" : "#718093",
+              background: active ? "#eaf2f4" : "transparent"
+            }}><span style={{ width: "20px", textAlign: "center" }}>{icon}</span>{label}</Link>;
+          })}
+        </nav>
+        <div style={{ borderTop: "1px solid #eef2f6", padding: "18px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px", background: "#f7f8fb", borderRadius: "12px", marginBottom: "10px" }}>
+            <div style={{ width: "36px", height: "36px", display: "grid", placeItems: "center", borderRadius: "50%", background: "#e4e6f2", color: "#6f6b9d", fontWeight: 700 }}>KG</div>
+            <div><div style={{ fontSize: "12px", fontWeight: 700, color: "#34465a" }}>Krishna Garg</div><div style={{ fontSize: "10px", color: "#718093" }}>Administrator</div></div>
+          </div>
+          <button onClick={logout} style={{ width: "100%", border: 0, background: "transparent", padding: "10px", textAlign: "left", color: "#718093", cursor: "pointer", fontSize: "12px" }}>↪ Log out</button>
+        </div>
+      </aside>
+      <main
+      className="admin-profile-main"
       style={{
         minHeight: "100vh",
+        marginLeft: "250px",
         padding: "28px 30px 40px",
         background: "#f7f8fb",
         color: "#34465a",
@@ -630,6 +686,17 @@ export default function ProfilePage() {
           </div>
         )}
       </section>
+      <style jsx>{`
+        @media (max-width: 900px) {
+          .admin-profile-sidebar { width: 210px !important; }
+          .admin-profile-main { margin-left: 210px !important; }
+        }
+        @media (max-width: 680px) {
+          .admin-profile-sidebar { display: none !important; }
+          .admin-profile-main { margin-left: 0 !important; padding: 20px 16px 30px !important; }
+        }
+      `}</style>
     </main>
+    </div>
   );
 }

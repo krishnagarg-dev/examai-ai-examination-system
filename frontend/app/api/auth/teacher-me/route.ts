@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
@@ -6,15 +7,14 @@ export async function GET(request: NextRequest) {
 
     if (!token) {
       return NextResponse.json(
-        { message: "Not authenticated" },
+        { message: "Teacher login token missing" },
         { status: 401 },
       );
     }
 
     const backendResponse = await fetch(
-      `${process.env.BACKEND_URL}/auth/me`,
+      `${process.env.BACKEND_URL || "http://localhost:5000"}/auth/me`,
       {
-        method: "GET",
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -22,39 +22,17 @@ export async function GET(request: NextRequest) {
       },
     );
 
-    const rawResponse = await backendResponse.text();
+    const data = await backendResponse.json();
 
-    let data: any;
-
-    try {
-      data = JSON.parse(rawResponse);
-    } catch {
-      return NextResponse.json(
-        { message: "Invalid response from authentication server." },
-        { status: 502 },
-      );
-    }
-
-    if (!backendResponse.ok) {
-      return NextResponse.json(data, {
-        status: backendResponse.status,
-      });
-    }
-
-    if (data.user?.role !== "teacher") {
-      return NextResponse.json(
-        { message: "Teacher access denied" },
-        { status: 403 },
-      );
-    }
-
-    return NextResponse.json(data);
+    return NextResponse.json(data, {
+      status: backendResponse.status,
+    });
   } catch (error) {
-    console.error("Teacher verification error:", error);
+    console.error("Teacher authentication proxy error:", error);
 
     return NextResponse.json(
-      { message: "Unable to verify authentication." },
-      { status: 500 },
+      { message: "Authentication backend unavailable" },
+      { status: 502 },
     );
   }
 }

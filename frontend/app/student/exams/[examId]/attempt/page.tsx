@@ -1,12 +1,7 @@
-﻿"use client";
+﻿
+"use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 
 import { PreExamVerification } from "../../../../../features/components/PreExamVerification";
@@ -14,216 +9,232 @@ import { ProctoringPanel } from "../../../../../features/components/ProctoringPa
 import { useProctoring } from "../../../../../features/hooks/useProctoring";
 import { useExamTimer } from "../../../../../hooks/useExamTimer";
 
-import type {
-  Exam,
-  Question,
-} from "../../../../../features/types";
+type QuestionOption = {
+  text: string;
+  value: string;
+};
 
-const fallbackQuestions: Question[] = [
-  {
-    id: 1,
-    question:
-      "Which technology is primarily used to provide on-demand computing resources over the internet?",
-    options: [
-      "Cloud Computing",
-      "Operating Systems",
-      "Compiler Design",
-      "Data Structures",
-    ],
-  },
-  {
-    id: 2,
-    question:
-      "Which cloud service model provides virtual machines, storage and networking?",
-    options: [
-      "SaaS",
-      "PaaS",
-      "IaaS",
-      "DBaaS",
-    ],
-  },
-  {
-    id: 3,
-    question:
-      "Which cloud deployment model is dedicated to a single organization?",
-    options: [
-      "Public Cloud",
-      "Private Cloud",
-      "Hybrid Cloud",
-      "Community Internet",
-    ],
-  },
-  {
-    id: 4,
-    question:
-      "Which characteristic allows cloud resources to increase or decrease based on demand?",
-    options: [
-      "Elasticity",
-      "Encryption",
-      "Virtualization",
-      "Authentication",
-    ],
-  },
-  {
-    id: 5,
-    question:
-      "Which of the following is an example of a cloud storage service?",
-    options: [
-      "Amazon S3",
-      "HTML",
-      "JavaScript",
-      "CSS",
-    ],
-  },
-];
+type ExamQuestion = {
+  questionId: {
+    _id: string;
+    question: string;
+    type: "MCQ" | "Descriptive";
+    options: QuestionOption[];
+  };
+  marks: number;
+  order: number;
+};
+
+type ExamData = {
+  _id: string;
+  title: string;
+  duration: number;
+  questions: ExamQuestion[];
+};
+
+type QuestionData = {
+  id: string;
+  question: string;
+  type: "MCQ" | "Descriptive";
+  options: QuestionOption[];
+  marks: number;
+};
 
 const formatTime = (seconds: number) => {
   const hours = Math.floor(seconds / 3600);
-
-  const minutes = Math.floor(
-    (seconds % 3600) / 60,
-  );
-
+  const minutes = Math.floor((seconds % 3600) / 60);
   const remainingSeconds = seconds % 60;
 
-  return `${String(hours).padStart(2, "0")}:${String(
-    minutes,
-  ).padStart(2, "0")}:${String(
-    remainingSeconds,
-  ).padStart(2, "0")}`;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
 };
 
 export default function ExamAttemptPage() {
-  const { examId } =
-    useParams<{ examId: string }>();
-
+  const { examId } = useParams<{ examId: string }>();
   const router = useRouter();
 
-  const videoRef =
-    useRef<HTMLVideoElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const submissionStartedRef = useRef(false);
 
-  const [exam, setExam] =
-    useState<Exam | null>(null);
+  const [exam, setExam] = useState<ExamData | null>(null);
+  const [attemptId, setAttemptId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [started, setStarted] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [review, setReview] = useState<string[]>([]);
 
-  const [loading, setLoading] =
-    useState(true);
+  const proctor = useProctoring(videoRef, true);
 
-  const [error, setError] =
-    useState("");
+  const questions: QuestionData[] = (exam?.questions ?? [])
+    .filter((item) => item.questionId?._id)
+    .sort((a, b) => a.order - b.order)
+    .map((item) => ({
+      id: item.questionId._id,
+      question: item.questionId.question,
+      type: item.questionId.type,
+      options: item.questionId.options ?? [],
+      marks: item.marks,
+    }));
 
-  const [started, setStarted] =
-    useState(false);
+  const submit = useCallback(async () => {
+    if (submissionStartedRef.current || !attemptId) return;
 
-  const [questions] =
-    useState<Question[]>(
-      fallbackQuestions,
-    );
+    submissionStartedRef.current = true;
+    setSubmitting(true);
+    setError("");
 
-  const [current, setCurrent] =
-    useState(0);
+    proctor.stop();
 
-  const [answers, setAnswers] =
-    useState<Record<number, number>>({});
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
 
-  const [review, setReview] =
-    useState<number[]>([]);
+    try {
+      const response = await fetch(
+        `/api/attempts/${attemptId}/submit`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            answers: Object.entries(answers).map(
+              ([questionId, answer]) => ({
+                questionId,
+                answer,
+              }),
+            ),
+          }),
+        },
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Exam submission failed");
+      }
+
+      router.replace(`/student/exams/${examId}/submit`);
+    } catch (err) {
+      submissionStartedRef.current = false;
+      setSubmitting(false);
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Exam submission failed",
+      );
+    }
+  }, [answers, attemptId, examId, proctor.stop, router]);
 
   const onExpire = useCallback(() => {
-    router.push(
-      `/student/exams/${examId}/submit`,
-    );
-  }, [examId, router]);
+    void submit();
+  }, [submit]);
 
-  const proctor =
-    useProctoring(
-      videoRef,
-      true,
-    );
-
-  const timeLeft =
-    useExamTimer(
-      (exam?.duration ?? 120) * 60,
-      started &&
-        proctor.verified &&
-        !proctor.terminated,
-      onExpire,
-    );
+  const timeLeft = useExamTimer(
+    (exam?.duration ?? 120) * 60,
+    started && proctor.verified && !proctor.terminated,
+    onExpire,
+  );
 
   useEffect(() => {
-    fetch(
-      `/api/exams/${examId}`,
-      {
-        cache: "no-store",
-      },
-    )
-      .then(async (response) => {
-        const data =
-          await response.json();
+    let cancelled = false;
+
+    async function loadExam() {
+      try {
+        const response = await fetch(`/api/exams/${examId}`, {
+          cache: "no-store",
+        });
+
+        const data = await response.json();
 
         if (!response.ok) {
           throw new Error(
-            data?.message ||
-              "Failed to load examination",
+            data?.message || "Failed to load examination",
           );
         }
 
-        setExam(data);
-      })
-      .catch((err) => {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load examination",
-        );
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+        if (!cancelled) {
+          setExam(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load examination",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    void loadExam();
+
+    return () => {
+      cancelled = true;
+    };
   }, [examId]);
 
-  const begin = useCallback(
-    async () => {
-      if (
-        !proctor.verified ||
-        proctor.terminated
-      ) {
-        return;
+  const begin = useCallback(async () => {
+    if (
+      !proctor.verified ||
+      proctor.terminated ||
+      submissionStartedRef.current ||
+      starting
+    ) {
+      return;
+    }
+
+    setStarting(true);
+    setError("");
+
+    try {
+      const response = await fetch("/api/attempts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ examId }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.message || "Unable to start examination",
+        );
       }
+
+      const id = data?._id || data?.id;
+
+      if (!id) {
+        throw new Error("Attempt ID was not returned by server");
+      }
+
+      setAttemptId(id);
 
       try {
         await document.documentElement.requestFullscreen();
       } catch {
-        // Browser may block fullscreen.
+        // Fullscreen may be blocked by the browser.
       }
 
       setStarted(true);
-    },
-    [
-      proctor.terminated,
-      proctor.verified,
-    ],
-  );
-
-  const submit = useCallback(
-    () => {
-      proctor.stop();
-
-      if (document.fullscreenElement) {
-        document
-          .exitFullscreen()
-          .catch(() => {});
-      }
-
-      router.push(
-        `/student/exams/${examId}/submit`,
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to start examination",
       );
-    },
-    [
-      examId,
-      proctor,
-      router,
-    ],
-  );
+    } finally {
+      setStarting(false);
+    }
+  }, [examId, proctor.terminated, proctor.verified, starting]);
 
   if (loading) {
     return (
@@ -233,12 +244,27 @@ export default function ExamAttemptPage() {
     );
   }
 
-  if (error || !exam) {
+  if (error && !exam) {
+    return (
+      <main className="grid min-h-screen place-items-center p-5">
+        <div className="rounded-2xl bg-white p-8">{error}</div>
+      </main>
+    );
+  }
+
+  if (!exam) {
     return (
       <main className="grid min-h-screen place-items-center">
+        Examination unavailable
+      </main>
+    );
+  }
+
+  if (!questions.length) {
+    return (
+      <main className="grid min-h-screen place-items-center p-5">
         <div className="rounded-2xl bg-white p-8">
-          {error ||
-            "Examination unavailable"}
+          No questions are available for this examination.
         </div>
       </main>
     );
@@ -250,33 +276,28 @@ export default function ExamAttemptPage() {
         <PreExamVerification
           videoRef={videoRef}
           stream={proctor.cameraStream}
-          progress={
-            proctor.verificationProgress
-          }
-          cameraActive={
-            proctor.cameraActive
-          }
-          modelsReady={
-            proctor.modelsReady
-          }
-          faceStatus={
-            proctor.faceStatus
-          }
-          objectStatus={
-            proctor.objectStatus
-          }
-          cameraError={
-            proctor.cameraError
-          }
+          progress={proctor.verificationProgress}
+          cameraActive={proctor.cameraActive}
+          modelsReady={proctor.modelsReady}
+          faceStatus={proctor.faceStatus}
+          objectStatus={proctor.objectStatus}
+          cameraError={proctor.cameraError}
         />
+
+        {error && (
+          <p className="fixed inset-x-0 bottom-20 z-30 text-center text-sm text-red-600">
+            {error}
+          </p>
+        )}
 
         {proctor.verified && (
           <div className="fixed inset-x-0 bottom-6 z-20 flex justify-center">
             <button
               onClick={begin}
-              className="rounded-xl bg-[#63a8b9] px-7 py-3 text-sm font-semibold text-white shadow-lg"
+              disabled={starting}
+              className="rounded-xl bg-[#63a8b9] px-7 py-3 text-sm font-semibold text-white shadow-lg disabled:opacity-60"
             >
-              Start Examination →
+              {starting ? "Starting..." : "Start Examination →"}
             </button>
           </div>
         )}
@@ -284,15 +305,13 @@ export default function ExamAttemptPage() {
     );
   }
 
-  const q =
-    questions[current];
+  const q = questions[current];
 
   return (
     <main className="min-h-screen bg-[#f7f8fc] text-[#263446]">
       <header className="flex items-center justify-between border-b bg-white px-7 py-4">
         <div>
           <b>✦ ExamAI</b>
-
           <p className="text-[9px] text-[#8b94a3]">
             Live Examination
           </p>
@@ -302,7 +321,6 @@ export default function ExamAttemptPage() {
           <p className="text-[10px] text-[#8b94a3]">
             {exam.title}
           </p>
-
           <h2 className="text-xl font-bold text-[#d66b75]">
             {formatTime(timeLeft)}
           </h2>
@@ -316,10 +334,7 @@ export default function ExamAttemptPage() {
                 : "bg-red-500"
             }`}
           />
-
-          {proctor.cameraActive
-            ? "Camera Active"
-            : "Camera Off"}
+          {proctor.cameraActive ? "Camera Active" : "Camera Off"}
 
           <span className="rounded-full bg-[#fff4f5] px-3 py-1.5 font-semibold text-[#d66b75]">
             ⚠ {proctor.violations} / 3
@@ -332,8 +347,7 @@ export default function ExamAttemptPage() {
           <div className="mx-auto max-w-4xl rounded-3xl border bg-white p-8">
             <div className="flex justify-between">
               <span className="rounded-full bg-[#eef8fa] px-3 py-1.5 text-[11px] font-semibold text-[#63a8b9]">
-                Question {current + 1} of{" "}
-                {questions.length}
+                Question {current + 1} of {questions.length}
               </span>
 
               {review.includes(q.id) && (
@@ -343,53 +357,60 @@ export default function ExamAttemptPage() {
               )}
             </div>
 
-            <h2 className="mt-8 text-[22px] font-semibold leading-relaxed">
+            <div className="mt-5 flex items-center gap-3 text-xs text-[#8b94a3]">
+              <span>{q.type}</span>
+              <span>•</span>
+              <span>{q.marks} marks</span>
+            </div>
+
+            <h2 className="mt-5 text-[22px] font-semibold leading-relaxed">
               {q.question}
             </h2>
 
-            <div className="mt-7 space-y-3">
-              {q.options.map(
-                (
-                  option,
-                  index,
-                ) => (
+            {q.type === "MCQ" ? (
+              <div className="mt-7 space-y-3">
+                {q.options.map((option, index) => (
                   <button
-                    key={option}
+                    key={option.value}
                     onClick={() =>
-                      setAnswers(
-                        (answersState) => ({
-                          ...answersState,
-                          [q.id]:
-                            index,
-                        }),
-                      )
+                      setAnswers((previous) => ({
+                        ...previous,
+                        [q.id]: option.value,
+                      }))
                     }
                     className={`flex w-full items-center gap-3 rounded-2xl border p-4 text-left text-sm ${
-                      answers[q.id] === index
+                      answers[q.id] === option.value
                         ? "border-[#63a8b9] bg-[#eef8fa]"
                         : "border-[#e8eaf0] hover:border-[#63a8b9]"
                     }`}
                   >
                     <span className="grid h-8 w-8 place-items-center rounded-full border text-xs font-semibold">
-                      {String.fromCharCode(
-                        65 + index,
-                      )}
+                      {String.fromCharCode(65 + index)}
                     </span>
-
-                    {option}
+                    {option.text}
                   </button>
-                ),
-              )}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <textarea
+                value={answers[q.id] || ""}
+                onChange={(event) =>
+                  setAnswers((previous) => ({
+                    ...previous,
+                    [q.id]: event.target.value,
+                  }))
+                }
+                placeholder="Write your answer here..."
+                rows={8}
+                className="mt-7 w-full rounded-2xl border border-[#e8eaf0] p-4 text-sm outline-none focus:border-[#63a8b9]"
+              />
+            )}
 
-            <div className="mt-8 flex justify-between border-t pt-6">
+            <div className="mt-8 flex flex-wrap justify-between gap-3 border-t pt-6">
               <button
-                disabled={!current}
+                disabled={current === 0 || submitting}
                 onClick={() =>
-                  setCurrent(
-                    (value) =>
-                      value - 1,
-                  )
+                  setCurrent((value) => value - 1)
                 }
                 className="rounded-xl border px-4 py-2.5 text-sm disabled:opacity-40"
               >
@@ -397,19 +418,12 @@ export default function ExamAttemptPage() {
               </button>
 
               <button
+                disabled={submitting}
                 onClick={() =>
-                  setReview(
-                    (items) =>
-                      items.includes(q.id)
-                        ? items.filter(
-                            (id) =>
-                              id !==
-                              q.id,
-                          )
-                        : [
-                            ...items,
-                            q.id,
-                          ],
+                  setReview((items) =>
+                    items.includes(q.id)
+                      ? items.filter((id) => id !== q.id)
+                      : [...items, q.id],
                   )
                 }
                 className="rounded-xl bg-[#fff7e7] px-4 py-2.5 text-sm font-semibold text-[#c38c21]"
@@ -417,21 +431,19 @@ export default function ExamAttemptPage() {
                 ☆ Mark for Review
               </button>
 
-              {current ===
-              questions.length - 1 ? (
+              {current === questions.length - 1 ? (
                 <button
-                  onClick={submit}
-                  className="rounded-xl bg-[#d66b75] px-5 py-2.5 text-sm font-semibold text-white"
+                  disabled={submitting}
+                  onClick={() => void submit()}
+                  className="rounded-xl bg-[#d66b75] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  Submit Exam
+                  {submitting ? "Submitting..." : "Submit Exam"}
                 </button>
               ) : (
                 <button
+                  disabled={submitting}
                   onClick={() =>
-                    setCurrent(
-                      (value) =>
-                        value + 1,
-                    )
+                    setCurrent((value) => value + 1)
                   }
                   className="rounded-xl bg-[#63a8b9] px-5 py-2.5 text-sm font-semibold text-white"
                 >
@@ -439,6 +451,10 @@ export default function ExamAttemptPage() {
                 </button>
               )}
             </div>
+
+            {error && (
+              <p className="mt-4 text-sm text-red-600">{error}</p>
+            )}
           </div>
         </section>
 
@@ -447,7 +463,6 @@ export default function ExamAttemptPage() {
             <h2 className="text-sm font-bold">
               AI Live Proctoring
             </h2>
-
             <span className="text-[10px] font-semibold text-green-600">
               ● LIVE
             </span>
@@ -455,75 +470,48 @@ export default function ExamAttemptPage() {
 
           <ProctoringPanel
             videoRef={videoRef}
-            cameraActive={
-              proctor.cameraActive
-            }
-            cameraError={
-              proctor.cameraError
-            }
-            faceBox={
-              proctor.faceBox
-            }
-            landmarks={
-              proctor.landmarks
-            }
-            objects={
-              proctor.objects
-            }
-            faceStatus={
-              proctor.faceStatus
-            }
-            objectStatus={
-              proctor.objectStatus
-            }
+            stream={proctor.cameraStream}
+            cameraActive={proctor.cameraActive}
+            cameraError={proctor.cameraError}
+            faceBox={proctor.faceBox}
+            landmarks={proctor.landmarks}
+            objects={proctor.objects}
+            faceStatus={proctor.faceStatus}
+            objectStatus={proctor.objectStatus}
           />
 
           <div className="mt-6 border-t pt-5">
-            <h3 className="font-bold">
-              Question Palette
-            </h3>
-
+            <h3 className="font-bold">Question Palette</h3>
             <p className="mt-1 text-[11px] text-[#8b94a3]">
               Navigate between questions
             </p>
 
             <div className="mt-4 grid grid-cols-4 gap-2">
-              {questions.map(
-                (
-                  item,
-                  index,
-                ) => (
-                  <button
-                    key={item.id}
-                    onClick={() =>
-                      setCurrent(index)
-                    }
-                    className={`h-10 rounded-lg text-sm font-semibold ${
-                      current === index
-                        ? "bg-[#63a8b9] text-white"
-                        : review.includes(
-                            item.id,
-                          )
+              {questions.map((item, index) => (
+                <button
+                  key={item.id}
+                  onClick={() => setCurrent(index)}
+                  className={`h-10 rounded-lg text-sm font-semibold ${
+                    current === index
+                      ? "bg-[#63a8b9] text-white"
+                      : review.includes(item.id)
                         ? "bg-[#fff1cc] text-[#c38c21]"
-                        : answers[
-                              item.id
-                            ] !==
-                            undefined
-                        ? "bg-[#e7f6ef] text-[#4f9b70]"
-                        : "bg-[#f4f6f9] text-[#7d8796]"
-                    }`}
-                  >
-                    {item.id}
-                  </button>
-                ),
-              )}
+                        : answers[item.id] !== undefined
+                          ? "bg-[#e7f6ef] text-[#4f9b70]"
+                          : "bg-[#f4f6f9] text-[#7d8796]"
+                  }`}
+                >
+                  {index + 1}
+                </button>
+              ))}
             </div>
 
             <button
-              onClick={submit}
-              className="mt-5 w-full rounded-xl bg-[#d66b75] px-4 py-3 text-sm font-semibold text-white"
+              disabled={submitting}
+              onClick={() => void submit()}
+              className="mt-5 w-full rounded-xl bg-[#d66b75] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
             >
-              Submit Examination
+              {submitting ? "Submitting..." : "Submit Examination"}
             </button>
           </div>
         </aside>
@@ -547,8 +535,7 @@ export default function ExamAttemptPage() {
             </p>
 
             <div className="mt-5 rounded-xl bg-[#fff7f7] p-3 text-xs text-[#d66b75]">
-              Total Violations:{" "}
-              {proctor.violations} / 3
+              Total Violations: {proctor.violations} / 3
             </div>
 
             {proctor.terminated ? (
@@ -558,9 +545,7 @@ export default function ExamAttemptPage() {
             ) : (
               <button
                 onClick={() => {
-                  proctor.setShowWarning(
-                    false,
-                  );
+                  proctor.setShowWarning(false);
                   proctor.setWarning("");
                 }}
                 className="mt-5 w-full rounded-xl border px-4 py-3 text-sm font-semibold"
@@ -572,34 +557,16 @@ export default function ExamAttemptPage() {
         </div>
       )}
 
-      {proctor.terminated && (
-        <AutoSubmit
-          router={router}
-          examId={examId}
-        />
-      )}
+      {proctor.terminated && <AutoSubmit onSubmit={submit} />}
     </main>
   );
 }
 
-function AutoSubmit({
-  router,
-  examId,
-}: {
-  router: ReturnType<typeof useRouter>;
-  examId: string;
-}) {
+function AutoSubmit({ onSubmit }: { onSubmit: () => void }) {
   useEffect(() => {
-    const timerId =
-      window.setTimeout(() => {
-        router.push(
-          `/student/exams/${examId}/submit`,
-        );
-      }, 2500);
-
-    return () =>
-      window.clearTimeout(timerId);
-  }, [examId, router]);
+    const timerId = window.setTimeout(onSubmit, 2500);
+    return () => window.clearTimeout(timerId);
+  }, [onSubmit]);
 
   return null;
 }

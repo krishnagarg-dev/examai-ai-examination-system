@@ -1,388 +1,169 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
-import {
-  BookOpen,
-  Camera,
-  Edit3,
-  Mail,
-  Phone,
-  Save,
-  ShieldCheck,
-  User,
-  X,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Mail, Phone, ShieldCheck, User, RefreshCw } from "lucide-react";
+import TeacherLayout from "../../../components/teacher/TeacherLayout";
 
-const navItems = [
-  { icon: "⌂", label: "Dashboard", href: "/teacher/dashboard" },
-  { icon: "▣", label: "My Exams", href: "/teacher/exams" },
-  { icon: "＋", label: "Create Exam", href: "/teacher/create-exam" },
-  { icon: "◉", label: "Students", href: "/teacher/students" },
-  { icon: "?", label: "Questions", href: "/teacher/questions" },
-  { icon: "▥", label: "Results", href: "/teacher/results" },
-];
+type TeacherProfile = {
+  name?: string;
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  department?: string;
+  designation?: string;
+  employeeId?: string;
+  employeeID?: string;
+};
 
 export default function TeacherProfilePage() {
-  const pathname = usePathname();
-  const router = useRouter();
+  const [profile, setProfile] = useState<TeacherProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const [isEditing, setIsEditing] = useState(false);
+  const loadProfile = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/teacher-me", {
+        credentials: "include",
+        cache: "no-store",
+      });
 
-  const [profile, setProfile] = useState({
-    name: "Dr. Rajesh Kumar",
-    email: "rajesh.kumar@examai.edu",
-    phone: "+91 98765 43210",
-    department: "Computer Applications",
-    designation: "Assistant Professor",
-    employeeId: "FAC-2026-101",
-  });
+      if (!response.ok) {
+        throw new Error(response.status === 401 ? "Please sign in again to view your profile." : "Unable to load your profile.");
+      }
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setProfile({
-      ...profile,
-      [e.target.name]: e.target.value,
-    });
+      const payload = await response.json();
+      const teacher = payload?.teacher ?? payload?.user ?? payload?.data ?? payload;
+      setProfile(teacher && typeof teacher === "object" ? teacher : null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load your profile.");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleSave = () => {
-    setIsEditing(false);
-    alert("Profile updated successfully!");
-  };
+  useEffect(() => {
+    void loadProfile();
+  }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem("examai-auth");
-    router.push("/teacher/login");
-  };
+  const displayName = profile?.name || profile?.fullName || "Teacher";
+  const initials = useMemo(
+    () => displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "T",
+    [displayName],
+  );
+
+  const details = [
+    { label: "Full Name", value: displayName },
+    { label: "Email Address", value: profile?.email },
+    { label: "Phone Number", value: profile?.phone },
+    { label: "Employee ID", value: profile?.employeeId || profile?.employeeID },
+    { label: "Department", value: profile?.department },
+    { label: "Designation", value: profile?.designation },
+  ];
 
   return (
-    <main className="min-h-screen bg-[#f7f8fc] text-[#263446]">
-      <div className="flex min-h-screen">
-
-        {/* SIDEBAR */}
-        <aside className="sticky top-0 flex h-screen w-[280px] shrink-0 flex-col border-r border-[#e8eaf0] bg-white px-[17px] py-[30px]">
-          <div className="flex items-center gap-[14px] border-b border-[#eef0f4] pb-[30px]">
-            <div className="flex h-[48px] w-[48px] items-center justify-center rounded-[15px] bg-[#716bb0] text-[22px] text-white">
-              ✦
+    <TeacherLayout
+      title="My Profile"
+      subtitle="View your personal and professional account information."
+      userName={displayName}
+    >
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <section className="h-fit rounded-2xl border border-[#e8eaf0] bg-white p-6">
+          <div className="flex flex-col items-center text-center">
+            <div className="flex h-24 w-24 items-center justify-center rounded-full bg-[#f0eff9] text-3xl font-bold text-[#716bb0]">
+              {initials}
             </div>
-
-            <div>
-              <h2 className="text-[20px] font-bold">ExamAI</h2>
-              <span className="mt-[2px] block text-[10px] text-[#8b94a3]">
-                Teacher Portal
-              </span>
-            </div>
+            <h2 className="mt-4 text-lg font-bold text-[#263446]">{displayName}</h2>
+            <p className="mt-1 text-sm text-[#7d8796]">{profile?.designation || "Teacher"}</p>
+            <p className="mt-1 text-xs text-[#8b94a3]">{profile?.department || "Department not provided"}</p>
           </div>
 
-          <div className="mt-[30px] px-[12px] text-[11px] font-bold tracking-[1.3px] text-[#8c95a4]">
-            MAIN MENU
-          </div>
-
-          <nav className="mt-[14px] space-y-[8px]">
-            {navItems.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={`flex items-center gap-[17px] rounded-[14px] px-[18px] py-[16px] text-[14px] font-medium transition-all ${
-                  pathname === item.href
-                    ? "bg-[#716bb0] text-white"
-                    : "text-[#687384] hover:bg-[#f4f6f9]"
-                }`}
-              >
-                <span className="text-[18px]">{item.icon}</span>
-                <span>{item.label}</span>
-              </Link>
-            ))}
-          </nav>
-
-          <div className="mt-auto">
-            <div className="mb-[14px] px-[12px] text-[11px] font-bold tracking-[1.3px] text-[#8c95a4]">
-              OTHER
-            </div>
-
-            <Link
-              href="/teacher/profile"
-              className={`flex w-full items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium ${
-                pathname === "/teacher/profile"
-                  ? "bg-[#716bb0] text-white"
-                  : "text-[#667386] hover:bg-[#f6f8fb]"
-              }`}
-            >
-              <User size={17} />
-              Profile
-            </Link>
-
-            <Link
-              href="/teacher/settings"
-              className="mt-[8px] flex w-full items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium text-[#667386] hover:bg-[#f6f8fb]"
-            >
-              <span>⚙</span>
-              Settings
-            </Link>
-
-            <button
-              onClick={handleLogout}
-              className="mt-[8px] flex w-full items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-left text-[14px] font-medium text-[#d66b75] hover:bg-[#fff4f5]"
-            >
-              <span>↪</span>
-              Logout
-            </button>
-          </div>
-        </aside>
-
-        {/* MAIN CONTENT */}
-        <section className="flex-1 p-[38px]">
-          <div className="flex flex-col justify-between gap-[20px] md:flex-row md:items-center">
-            <div>
-              <p className="text-[12px] font-semibold tracking-[1px] text-[#716bb0]">
-                ACCOUNT MANAGEMENT
-              </p>
-
-              <h1 className="mt-[7px] text-[30px] font-bold">
-                My Profile
-              </h1>
-
-              <p className="mt-[8px] text-[14px] text-[#7d8796]">
-                Manage your personal and professional information.
-              </p>
-            </div>
-
-            {!isEditing ? (
-              <button
-                onClick={() => setIsEditing(true)}
-                className="flex items-center justify-center gap-[8px] rounded-[12px] bg-[#716bb0] px-[18px] py-[12px] text-[13px] font-semibold text-white hover:opacity-90"
-              >
-                <Edit3 size={16} />
-                Edit Profile
-              </button>
-            ) : (
-              <div className="flex gap-[10px]">
-                <button
-                  onClick={() => setIsEditing(false)}
-                  className="flex items-center gap-[7px] rounded-[12px] border border-[#e1e5eb] bg-white px-[16px] py-[12px] text-[13px] font-semibold text-[#667386]"
-                >
-                  <X size={16} />
-                  Cancel
-                </button>
-
-                <button
-                  onClick={handleSave}
-                  className="flex items-center gap-[7px] rounded-[12px] bg-[#716bb0] px-[16px] py-[12px] text-[13px] font-semibold text-white"
-                >
-                  <Save size={16} />
-                  Save Changes
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-[30px] grid grid-cols-1 gap-[25px] xl:grid-cols-[360px_1fr]">
-
-            {/* PROFILE CARD */}
-            <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[28px]">
-              <div className="flex flex-col items-center text-center">
-                <div className="relative">
-                  <div className="flex h-[110px] w-[110px] items-center justify-center rounded-full bg-[#f0eff9] text-[36px] font-bold text-[#716bb0]">
-                    RK
-                  </div>
-
-                  {isEditing && (
-                    <button className="absolute bottom-[2px] right-[2px] flex h-[35px] w-[35px] items-center justify-center rounded-full bg-[#716bb0] text-white shadow-md">
-                      <Camera size={15} />
-                    </button>
-                  )}
-                </div>
-
-                <h2 className="mt-[18px] text-[21px] font-bold">
-                  {profile.name}
-                </h2>
-
-                <p className="mt-[5px] text-[13px] text-[#716bb0]">
-                  {profile.designation}
-                </p>
-
-                <p className="mt-[3px] text-[12px] text-[#8b94a3]">
-                  {profile.department}
-                </p>
-              </div>
-
-              <div className="mt-[28px] space-y-[17px] border-t border-[#eef0f4] pt-[25px]">
-                <div className="flex items-center gap-[12px]">
-                  <div className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px] bg-[#f0eff9] text-[#716bb0]">
-                    <Mail size={17} />
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="text-[10px] text-[#8b94a3]">EMAIL ADDRESS</p>
-                    <p className="truncate text-[12px] font-medium">
-                      {profile.email}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-[12px]">
-                  <div className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px] bg-[#f5f2ff] text-[#8a75c9]">
-                    <Phone size={17} />
-                  </div>
-
-                  <div>
-                    <p className="text-[10px] text-[#8b94a3]">PHONE NUMBER</p>
-                    <p className="text-[12px] font-medium">{profile.phone}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-[12px]">
-                  <div className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px] bg-[#eaf8ef] text-[#4e9b6b]">
-                    <ShieldCheck size={17} />
-                  </div>
-
-                  <div>
-                    <p className="text-[10px] text-[#8b94a3]">EMPLOYEE ID</p>
-                    <p className="text-[12px] font-medium">
-                      {profile.employeeId}
-                    </p>
-                  </div>
-                </div>
+          <div className="mt-6 space-y-4 border-t border-[#eef0f4] pt-5">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f0eff9] text-[#716bb0]"><Mail size={16} /></span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#8b94a3]">EMAIL ADDRESS</p>
+                <p className="truncate text-sm font-medium text-[#263446]">{profile?.email || "Not provided"}</p>
               </div>
             </div>
-
-            {/* PERSONAL INFORMATION */}
-            <div className="space-y-[25px]">
-              <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[28px]">
-                <h2 className="text-[18px] font-bold">
-                  Personal Information
-                </h2>
-
-                <p className="mt-[5px] text-[12px] text-[#8b94a3]">
-                  Update your personal details and contact information.
-                </p>
-
-                <div className="mt-[25px] grid grid-cols-1 gap-[18px] md:grid-cols-2">
-
-                  <div>
-                    <label className="mb-[8px] block text-[12px] font-semibold">
-                      Full Name
-                    </label>
-
-                    <input
-                      name="name"
-                      value={profile.name}
-                      onChange={handleChange}
-                      disabled={!isEditing}
-                      className="w-full rounded-[12px] border border-[#e1e5eb] bg-white px-[14px] py-[12px] text-[13px] outline-none disabled:bg-[#f7f8fc]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-[8px] block text-[12px] font-semibold">
-                      Email Address
-                    </label>
-
-                    <input
-                      name="email"
-                      value={profile.email}
-                      onChange={handleChange}
-                      disabled={!isEditing}
-                      className="w-full rounded-[12px] border border-[#e1e5eb] bg-white px-[14px] py-[12px] text-[13px] outline-none disabled:bg-[#f7f8fc]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-[8px] block text-[12px] font-semibold">
-                      Phone Number
-                    </label>
-
-                    <input
-                      name="phone"
-                      value={profile.phone}
-                      onChange={handleChange}
-                      disabled={!isEditing}
-                      className="w-full rounded-[12px] border border-[#e1e5eb] bg-white px-[14px] py-[12px] text-[13px] outline-none disabled:bg-[#f7f8fc]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-[8px] block text-[12px] font-semibold">
-                      Employee ID
-                    </label>
-
-                    <input
-                      name="employeeId"
-                      value={profile.employeeId}
-                      disabled
-                      className="w-full rounded-[12px] border border-[#e1e5eb] bg-[#f7f8fc] px-[14px] py-[12px] text-[13px] outline-none"
-                    />
-                  </div>
-                </div>
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f5f2ff] text-[#8a75c9]"><Phone size={16} /></span>
+              <div>
+                <p className="text-[11px] font-medium text-[#8b94a3]">PHONE NUMBER</p>
+                <p className="text-sm font-medium text-[#263446]">{profile?.phone || "Not provided"}</p>
               </div>
-
-              {/* PROFESSIONAL INFO */}
-              <div className="rounded-[22px] border border-[#e8eaf0] bg-white p-[28px]">
-                <h2 className="text-[18px] font-bold">
-                  Professional Information
-                </h2>
-
-                <p className="mt-[5px] text-[12px] text-[#8b94a3]">
-                  Manage your academic and professional details.
-                </p>
-
-                <div className="mt-[25px] grid grid-cols-1 gap-[18px] md:grid-cols-2">
-
-                  <div>
-                    <label className="mb-[8px] block text-[12px] font-semibold">
-                      Department
-                    </label>
-
-                    <input
-                      name="department"
-                      value={profile.department}
-                      onChange={handleChange}
-                      disabled={!isEditing}
-                      className="w-full rounded-[12px] border border-[#e1e5eb] bg-white px-[14px] py-[12px] text-[13px] outline-none disabled:bg-[#f7f8fc]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-[8px] block text-[12px] font-semibold">
-                      Designation
-                    </label>
-
-                    <input
-                      name="designation"
-                      value={profile.designation}
-                      onChange={handleChange}
-                      disabled={!isEditing}
-                      className="w-full rounded-[12px] border border-[#e1e5eb] bg-white px-[14px] py-[12px] text-[13px] outline-none disabled:bg-[#f7f8fc]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* TEACHING STATS */}
-              <div className="grid grid-cols-1 gap-[18px] sm:grid-cols-3">
-                <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[20px]">
-                  <BookOpen size={20} className="text-[#716bb0]" />
-                  <h3 className="mt-[14px] text-[26px] font-bold">24</h3>
-                  <p className="text-[12px] text-[#8b94a3]">Exams Created</p>
-                </div>
-
-                <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[20px]">
-                  <User size={20} className="text-[#8a75c9]" />
-                  <h3 className="mt-[14px] text-[26px] font-bold">186</h3>
-                  <p className="text-[12px] text-[#8b94a3]">Students</p>
-                </div>
-
-                <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[20px]">
-                  <ShieldCheck size={20} className="text-[#4e9b6b]" />
-                  <h3 className="mt-[14px] text-[26px] font-bold">96%</h3>
-                  <p className="text-[12px] text-[#8b94a3]">Success Rate</p>
-                </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eaf8ef] text-[#4e9b6b]"><ShieldCheck size={16} /></span>
+              <div>
+                <p className="text-[11px] font-medium text-[#8b94a3]">EMPLOYEE ID</p>
+                <p className="text-sm font-medium text-[#263446]">{profile?.employeeId || profile?.employeeID || "Not provided"}</p>
               </div>
             </div>
           </div>
         </section>
+
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-[#e8eaf0] bg-white p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#263446]">Account Information</h2>
+                <p className="mt-1 text-sm text-[#8b94a3]">Details retrieved from your teacher account.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadProfile()}
+                disabled={loading}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#e1e5eb] px-3 py-2 text-sm font-semibold text-[#596579] transition hover:bg-[#f7f8fc] disabled:opacity-50"
+              >
+                <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+                Refresh
+              </button>
+            </div>
+
+            {loading ? (
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-[76px] animate-pulse rounded-xl bg-[#f5f6f9]" />)}
+              </div>
+            ) : error ? (
+              <div className="mt-6 rounded-xl border border-[#f2d6d9] bg-[#fff7f7] p-4">
+                <p className="text-sm text-[#b4535b]">{error}</p>
+                <button type="button" onClick={() => void loadProfile()} className="mt-3 text-sm font-semibold text-[#716bb0]">Try again</button>
+              </div>
+            ) : (
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {details.map((item) => (
+                  <div key={item.label} className="rounded-xl border border-[#edf0f4] bg-[#fbfcfe] px-4 py-3">
+                    <p className="text-xs font-medium text-[#8b94a3]">{item.label}</p>
+                    <p className="mt-1 break-words text-sm font-semibold text-[#263446]">{item.value || "Not provided"}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-[#e8eaf0] bg-white p-6">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f0eff9] text-[#716bb0]"><BookOpen size={18} /></span>
+              <div>
+                <h2 className="text-base font-bold text-[#263446]">Teaching Overview</h2>
+                <p className="mt-1 text-sm text-[#8b94a3]">Your teaching activity is available in the relevant portal sections.</p>
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <a href="/teacher/exams" className="rounded-xl border border-[#edf0f4] p-4 transition hover:border-[#c9c4e8] hover:bg-[#faf9ff]">
+                <p className="text-sm font-semibold text-[#263446]">Examinations</p>
+                <p className="mt-1 text-xs text-[#8b94a3]">View and manage your exams.</p>
+              </a>
+              <a href="/teacher/results" className="rounded-xl border border-[#edf0f4] p-4 transition hover:border-[#c9c4e8] hover:bg-[#faf9ff]">
+                <p className="text-sm font-semibold text-[#263446]">Results</p>
+                <p className="mt-1 text-xs text-[#8b94a3]">Review examination results.</p>
+              </a>
+            </div>
+          </section>
+        </div>
       </div>
-    </main>
+    </TeacherLayout>
   );
 }

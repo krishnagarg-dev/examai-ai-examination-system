@@ -1,8 +1,9 @@
+
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   ChevronDown,
@@ -12,464 +13,554 @@ import {
   Eye,
   FileText,
   Plus,
+  RefreshCw,
   Search,
-  Users,
+  Trash2,
+  X,
 } from "lucide-react";
+import TeacherLayout from "../../../components/teacher/TeacherLayout";
 
-const navItems = [
-  { icon: "⌂", label: "Dashboard", href: "/teacher/dashboard" },
-  { icon: "▣", label: "My Exams", href: "/teacher/exams" },
-  { icon: "＋", label: "Create Exam", href: "/teacher/create-exam" },
-  { icon: "◉", label: "Students", href: "/teacher/students" },
-  { icon: "▥", label: "Results", href: "/teacher/results" },
-];
+type Exam = {
+  id: string;
+  title: string;
+  code: string;
+  subject: string;
+  department: string;
+  semester: string;
+  startTime: string;
+  endTime: string;
+  duration: number;
+  totalMarks: number;
+  totalQuestions: number;
+  status: string;
+  questions: any[];
+  resultsPublished: boolean;
+};
+
+function getStatus(exam: Exam) {
+  if (exam.status === "draft") return "Draft";
+  if (exam.status === "completed") return "Completed";
+
+  const now = Date.now();
+  const start = new Date(exam.startTime).getTime();
+  const end = new Date(exam.endTime).getTime();
+
+  if (Number.isFinite(start) && Number.isFinite(end)) {
+    if (now >= start && now <= end) return "Live";
+    if (now > end) return "Completed";
+  }
+
+  return "Upcoming";
+}
+
+const statusClass = (status: string) => {
+  switch (status) {
+    case "Live":
+      return "bg-green-50 text-green-700";
+    case "Upcoming":
+      return "bg-violet-50 text-violet-700";
+    case "Draft":
+      return "bg-amber-50 text-amber-700";
+    case "Completed":
+      return "bg-slate-100 text-slate-600";
+    default:
+      return "bg-gray-100 text-gray-600";
+  }
+};
 
 export default function TeacherExams() {
-  const pathname = usePathname();
   const router = useRouter();
 
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("All");
+  const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
+  const [deletingId, setDeletingId] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
-  const [exams, setExams] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const fetchExams = useCallback(async () => {
+    try {
+      setError("");
+
+      const response = await fetch("/api/exams", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load examinations");
+      }
+
+      const list = Array.isArray(data) ? data : data.exams || [];
+
+      setExams(
+        list.map((exam: any) => ({
+          id: exam._id,
+          title: exam.title || "Untitled Exam",
+          code: exam.code || "N/A",
+          subject: exam.subject || "",
+          department: exam.department || "",
+          semester: exam.semester || "",
+          startTime: exam.startTime || "",
+          endTime: exam.endTime || "",
+          duration: Number(exam.duration) || 0,
+          totalMarks: Number(exam.totalMarks) || 0,
+          totalQuestions: Array.isArray(exam.questions)
+            ? exam.questions.length
+            : Number(exam.totalQuestions) || 0,
+          status: exam.status || "draft",
+          questions: exam.questions || [],
+          resultsPublished: Boolean(exam.resultsPublished),
+        })),
+      );
+    } catch (err: any) {
+      setError(err.message || "Unable to load examinations");
+      setExams([]);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchExams = async () => {
-      try {
-        const response = await fetch("/api/exams", {
-          method: "GET",
-          cache: "no-store",
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || "Failed to fetch exams");
-        }
-
-        const examList = Array.isArray(data) ? data : data.exams || [];
-
-        const formattedExams = examList.map((exam: any) => {
-          const startDate = exam.startTime
-            ? new Date(exam.startTime)
-            : null;
-
-          return {
-            id: exam._id,
-            title: exam.title || "Untitled Exam",
-            code: exam.code || "N/A",
-
-            date: startDate
-              ? startDate.toLocaleDateString("en-IN", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                })
-              : "N/A",
-
-            time: startDate
-              ? startDate.toLocaleTimeString("en-IN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
-              : "N/A",
-
-            duration: `${exam.duration || 0} Minutes`,
-
-            students: Array.isArray(exam.students)
-              ? exam.students.length
-              : 0,
-
-            status:
-              exam.status === "scheduled"
-                ? "Upcoming"
-                : exam.status === "completed"
-                  ? "Completed"
-                  : exam.status === "live"
-                    ? "Live"
-                    : exam.status || "Upcoming",
-          };
-        });
-
-        setExams(formattedExams);
-      } catch (error) {
-        console.error("Failed to fetch exams:", error);
-        setExams([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchExams();
-  }, []);
+  }, [fetchExams]);
 
   const filteredExams = useMemo(() => {
     return exams.filter((exam) => {
+      const status = getStatus(exam);
+      const term = search.toLowerCase();
+
       const matchesSearch =
-        exam.title.toLowerCase().includes(search.toLowerCase()) ||
-        exam.code.toLowerCase().includes(search.toLowerCase());
+        exam.title.toLowerCase().includes(term) ||
+        exam.code.toLowerCase().includes(term) ||
+        exam.subject.toLowerCase().includes(term);
 
       const matchesStatus =
-        selectedStatus === "All" || exam.status === selectedStatus;
+        selectedStatus === "All" || status === selectedStatus;
 
       return matchesSearch && matchesStatus;
     });
   }, [exams, search, selectedStatus]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("examai-auth");
-    router.push("/teacher/login");
+  const counts = useMemo(() => {
+    const statuses = exams.map(getStatus);
+
+    return {
+      total: exams.length,
+      drafts: statuses.filter((s) => s === "Draft").length,
+      upcoming: statuses.filter((s) => s === "Upcoming").length,
+      live: statuses.filter((s) => s === "Live").length,
+      completed: statuses.filter((s) => s === "Completed").length,
+    };
+  }, [exams]);
+
+  const handleDelete = async (exam: Exam) => {
+    const confirmed = window.confirm(
+      `Delete draft "${exam.title}"? This action cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(exam.id);
+
+    try {
+      const response = await fetch(`/api/exams/${exam.id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to delete draft");
+      }
+
+      setExams((current) =>
+        current.filter((item) => item.id !== exam.id),
+      );
+
+      if (selectedExam?.id === exam.id) {
+        setSelectedExam(null);
+      }
+    } catch (err: any) {
+      window.alert(err.message || "Unable to delete examination");
+    } finally {
+      setDeletingId("");
+    }
   };
 
-  const getStatusClass = (status: string) => {
-    if (status === "Live") {
-      return "bg-[#eaf8ef] text-[#4e9b6b]";
-    }
+  const formatDate = (value: string) => {
+    if (!value) return "Not scheduled";
 
-    if (status === "Upcoming") {
-      return "bg-[#f0eff9] text-[#716bb0]";
-    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Invalid date";
 
-    return "bg-[#f1f2f5] text-[#748092]";
+    return date.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
   };
 
-  const totalExams = exams.length;
-  const upcomingExams = exams.filter(
-    (exam) => exam.status === "Upcoming",
-  ).length;
-  const liveExams = exams.filter(
-    (exam) => exam.status === "Live",
-  ).length;
-  const completedExams = exams.filter(
-    (exam) => exam.status === "Completed",
-  ).length;
+  const formatTime = (value: string) => {
+    if (!value) return "—";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+
+    return date.toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const statCards = [
+    { label: "Total Exams", value: counts.total, icon: ClipboardList },
+    { label: "Drafts", value: counts.drafts, icon: Edit3 },
+    { label: "Upcoming", value: counts.upcoming, icon: CalendarDays },
+    { label: "Live", value: counts.live, icon: Clock3 },
+    { label: "Completed", value: counts.completed, icon: FileText },
+  ];
 
   return (
-    <main className="min-h-screen bg-[#f7f8fc] text-[#263446]">
-      <div className="flex min-h-screen">
+    <TeacherLayout
+      title="My Examinations"
+      subtitle="Create, manage and monitor your examinations"
+    >
+      <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <p className="text-xs font-semibold tracking-wider text-[#716bb0]">
+            EXAMINATION MANAGEMENT
+          </p>
+          <h1 className="mt-2 text-2xl font-bold text-slate-800 sm:text-3xl">
+            My Examinations
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Manage and monitor all your examinations from one place.
+          </p>
+        </div>
 
-        {/* SIDEBAR */}
-        <aside className="sticky top-0 flex h-screen w-[280px] shrink-0 flex-col border-r border-[#e8eaf0] bg-white px-[17px] py-[30px]">
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setRefreshing(true);
+              fetchExams();
+            }}
+            disabled={refreshing}
+            className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={16}
+              className={refreshing ? "animate-spin" : ""}
+            />
+            Refresh
+          </button>
 
-          <div className="flex items-center gap-[14px] border-b border-[#eef0f4] pb-[30px]">
-            <div className="flex h-[48px] w-[48px] items-center justify-center rounded-[15px] bg-[#716bb0] text-[22px] text-white shadow-[0_8px_20px_rgba(113,107,176,0.25)]">
-              ✦
+          <Link
+            href="/teacher/create-exam"
+            className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#716bb0] px-5 text-sm font-semibold text-white transition hover:bg-[#625c9f]"
+          >
+            <Plus size={17} />
+            Create New Exam
+          </Link>
+        </div>
+      </div>
+
+      <div className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {statCards.map((item) => {
+          const Icon = item.icon;
+
+          return (
+            <div
+              key={item.label}
+              className="rounded-2xl border border-slate-200 bg-white p-5"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-[#716bb0]">
+                <Icon size={19} />
+              </div>
+
+              <h2 className="mt-4 text-2xl font-bold text-slate-800">
+                {item.value}
+              </h2>
+
+              <p className="mt-1 text-xs font-medium text-slate-500">
+                {item.label}
+              </p>
             </div>
+          );
+        })}
+      </div>
 
-            <div>
-              <h2 className="text-[20px] font-bold">ExamAI</h2>
-              <span className="mt-[2px] block text-[10px] text-[#8b94a3]">
-                Teacher Portal
-              </span>
-            </div>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-800">
+              All Examinations
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Search and manage your examination records.
+            </p>
           </div>
 
-          <div className="mt-[30px] px-[12px] text-[11px] font-bold tracking-[1.3px] text-[#8c95a4]">
-            MAIN MENU
-          </div>
-
-          <nav className="mt-[14px] space-y-[8px]">
-            {navItems.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={`flex items-center gap-[17px] rounded-[14px] px-[18px] py-[16px] text-[14px] font-medium transition-all ${
-                  pathname === item.href
-                    ? "bg-[#716bb0] text-white shadow-[0_8px_20px_rgba(113,107,176,0.18)]"
-                    : "text-[#687384] hover:bg-[#f4f6f9]"
-                }`}
-              >
-                <span className="text-[18px]">{item.icon}</span>
-                <span>{item.label}</span>
-              </Link>
-            ))}
-          </nav>
-
-          <div className="mt-auto">
-            <div className="mb-[14px] px-[12px] text-[11px] font-bold tracking-[1.3px] text-[#8c95a4]">
-              OTHER
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 sm:w-[250px]">
+              <Search size={17} className="shrink-0 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search exams..."
+                className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+              />
             </div>
 
-            <div className="space-y-[8px]">
-              <Link
-                href="/teacher/profile"
-                className="flex items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium text-[#667386] hover:bg-[#f6f8fb]"
+            <div className="relative">
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 pr-10 text-sm font-medium text-slate-600 outline-none sm:w-auto"
               >
-                <span>◌</span>
-                Profile
-              </Link>
+                <option value="All">All Status</option>
+                <option value="Draft">Draft</option>
+                <option value="Upcoming">Upcoming</option>
+                <option value="Live">Live</option>
+                <option value="Completed">Completed</option>
+              </select>
 
-              <Link
-                href="/teacher/settings"
-                className="flex items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium text-[#667386] hover:bg-[#f6f8fb]"
-              >
-                <span>⚙</span>
-                Settings
-              </Link>
+              <ChevronDown
+                size={15}
+                className="pointer-events-none absolute right-3 top-3.5 text-slate-400"
+              />
+            </div>
+          </div>
+        </div>
 
+        <div className="mt-6 space-y-3">
+          {loading ? (
+            <div className="py-14 text-center text-sm text-slate-400">
+              Loading examinations...
+            </div>
+          ) : error ? (
+            <div className="rounded-xl bg-red-50 p-5 text-center text-sm text-red-600">
+              {error}
               <button
-                onClick={handleLogout}
-                className="flex w-full items-center gap-[17px] rounded-[14px] px-[18px] py-[15px] text-[14px] font-medium text-[#d66b75] hover:bg-[#fff4f5]"
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  fetchExams();
+                }}
+                className="ml-2 font-semibold underline"
               >
-                <span>↪</span>
-                Logout
+                Retry
               </button>
             </div>
-          </div>
-        </aside>
+          ) : (
+            <>
+              {filteredExams.map((exam) => {
+                const status = getStatus(exam);
 
-        {/* MAIN CONTENT */}
-        <section className="flex-1 p-[38px]">
-
-          {/* HEADER */}
-          <div className="flex flex-col justify-between gap-[20px] lg:flex-row lg:items-center">
-            <div>
-              <p className="mb-[7px] text-[12px] font-semibold tracking-[1px] text-[#716bb0]">
-                EXAMINATION MANAGEMENT
-              </p>
-
-              <h1 className="text-[30px] font-bold">
-                My Examinations
-              </h1>
-
-              <p className="mt-[8px] text-[14px] text-[#7d8796]">
-                Manage and monitor all examinations created by you.
-              </p>
-            </div>
-
-            <Link
-              href="/teacher/create-exam"
-              className="flex items-center justify-center gap-[8px] rounded-[13px] bg-[#716bb0] px-[20px] py-[13px] text-[13px] font-semibold text-white shadow-[0_8px_20px_rgba(113,107,176,0.18)]"
-            >
-              <Plus size={17} />
-              Create New Exam
-            </Link>
-          </div>
-
-          {/* STATS */}
-          <div className="mt-[30px] grid grid-cols-1 gap-[18px] sm:grid-cols-2 xl:grid-cols-4">
-
-            <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[21px]">
-              <div className="flex h-[43px] w-[43px] items-center justify-center rounded-[13px] bg-[#f0eff9] text-[#716bb0]">
-                <ClipboardList size={20} />
-              </div>
-
-              <h2 className="mt-[17px] text-[29px] font-bold">
-                {totalExams}
-              </h2>
-
-              <p className="mt-[4px] text-[13px] text-[#7d8796]">
-                Total Exams
-              </p>
-            </div>
-
-            <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[21px]">
-              <div className="flex h-[43px] w-[43px] items-center justify-center rounded-[13px] bg-[#f0eff9] text-[#716bb0]">
-                <CalendarDays size={20} />
-              </div>
-
-              <h2 className="mt-[17px] text-[29px] font-bold">
-                {upcomingExams}
-              </h2>
-
-              <p className="mt-[4px] text-[13px] text-[#7d8796]">
-                Upcoming
-              </p>
-            </div>
-
-            <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[21px]">
-              <div className="flex h-[43px] w-[43px] items-center justify-center rounded-[13px] bg-[#eaf8ef] text-[#4e9b6b]">
-                <span className="h-[9px] w-[9px] rounded-full bg-[#4e9b6b]" />
-              </div>
-
-              <h2 className="mt-[17px] text-[29px] font-bold">
-                {liveExams}
-              </h2>
-
-              <p className="mt-[4px] text-[13px] text-[#7d8796]">
-                Live Exam
-              </p>
-            </div>
-
-            <div className="rounded-[20px] border border-[#e8eaf0] bg-white p-[21px]">
-              <div className="flex h-[43px] w-[43px] items-center justify-center rounded-[13px] bg-[#f1f2f5] text-[#748092]">
-                <FileText size={20} />
-              </div>
-
-              <h2 className="mt-[17px] text-[29px] font-bold">
-                {completedExams}
-              </h2>
-
-              <p className="mt-[4px] text-[13px] text-[#7d8796]">
-                Completed
-              </p>
-            </div>
-
-          </div>
-
-          {/* EXAMS LIST */}
-          <div className="mt-[28px] rounded-[22px] border border-[#e8eaf0] bg-white p-[26px]">
-
-            <div className="flex flex-col justify-between gap-[18px] xl:flex-row xl:items-center">
-
-              <div>
-                <h2 className="text-[19px] font-bold">
-                  All Examinations
-                </h2>
-
-                <p className="mt-[5px] text-[12px] text-[#8b94a3]">
-                  View and manage your examination records.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-[12px] sm:flex-row">
-
-                <div className="flex w-full items-center gap-[10px] rounded-[12px] border border-[#e1e5eb] px-[13px] py-[10px] sm:w-[250px]">
-                  <Search size={17} className="text-[#8b94a3]" />
-
-                  <input
-                    type="text"
-                    placeholder="Search exams..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="w-full bg-transparent text-[12px] outline-none placeholder:text-[#a1a8b3]"
-                  />
-                </div>
-
-                <div className="relative">
-                  <select
-                    value={selectedStatus}
-                    onChange={(e) => setSelectedStatus(e.target.value)}
-                    className="appearance-none rounded-[12px] border border-[#e1e5eb] bg-white px-[14px] py-[10px] pr-[38px] text-[12px] font-medium text-[#667386] outline-none"
+                return (
+                  <div
+                    key={exam.id}
+                    className="flex flex-col justify-between gap-5 rounded-xl border border-slate-200 p-4 transition hover:bg-slate-50 sm:p-5 2xl:flex-row 2xl:items-center"
                   >
-                    <option value="All">All Status</option>
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Live">Live</option>
-                    <option value="Completed">Completed</option>
-                  </select>
-
-                  <ChevronDown
-                    size={16}
-                    className="pointer-events-none absolute right-[12px] top-[11px] text-[#8b94a3]"
-                  />
-                </div>
-
-              </div>
-            </div>
-
-            <div className="mt-[25px] space-y-[14px]">
-
-              {loading ? (
-                <div className="py-[50px] text-center text-[13px] text-[#8b94a3]">
-                  Loading examinations...
-                </div>
-              ) : (
-                <>
-                  {filteredExams.map((exam) => (
-                    <div
-                      key={exam.id}
-                      className="flex flex-col gap-[18px] rounded-[18px] border border-[#eef0f4] p-[20px] transition hover:bg-[#fafbfc] 2xl:flex-row 2xl:items-center 2xl:justify-between"
-                    >
-
-                      <div className="flex items-start gap-[15px]">
-
-                        <div className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#f0eff9] text-[#716bb0]">
-                          <FileText size={21} />
-                        </div>
-
-                        <div>
-
-                          <div className="flex flex-wrap items-center gap-[10px]">
-
-                            <h3 className="text-[15px] font-semibold">
-                              {exam.title}
-                            </h3>
-
-                            <span
-                              className={`rounded-full px-[10px] py-[4px] text-[10px] font-semibold ${getStatusClass(
-                                exam.status,
-                              )}`}
-                            >
-                              {exam.status}
-                            </span>
-
-                          </div>
-
-                          <p className="mt-[6px] text-[12px] text-[#8b94a3]">
-                            {exam.code}
-                          </p>
-
-                          <div className="mt-[13px] flex flex-wrap gap-x-[18px] gap-y-[8px] text-[11px] text-[#748092]">
-
-                            <span className="flex items-center gap-[5px]">
-                              <CalendarDays size={14} />
-                              {exam.date}
-                            </span>
-
-                            <span className="flex items-center gap-[5px]">
-                              <Clock3 size={14} />
-                              {exam.time}
-                            </span>
-
-                            <span className="flex items-center gap-[5px]">
-                              <Clock3 size={14} />
-                              {exam.duration}
-                            </span>
-
-                            <span className="flex items-center gap-[5px]">
-                              <Users size={14} />
-                              {exam.students} Students
-                            </span>
-
-                          </div>
-
-                        </div>
-
+                    <div className="flex min-w-0 items-start gap-4">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-[#716bb0]">
+                        <FileText size={20} />
                       </div>
 
-                      <div className="flex items-center gap-[10px]">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-slate-800">
+                            {exam.title}
+                          </h3>
 
-                        <button className="flex items-center gap-[7px] rounded-[11px] border border-[#dfe4eb] px-[14px] py-[10px] text-[11px] font-semibold text-[#667386] hover:bg-[#f7f8fc]">
-                          <Eye size={15} />
-                          View
-                        </button>
+                          <span
+                            className={`rounded-full px-3 py-1 text-[11px] font-semibold ${statusClass(status)}`}
+                          >
+                            {status}
+                          </span>
+                        </div>
 
-                        {exam.status !== "Completed" && (
-                          <button className="flex items-center gap-[7px] rounded-[11px] bg-[#f0eff9] px-[14px] py-[10px] text-[11px] font-semibold text-[#716bb0] hover:opacity-80">
+                        <p className="mt-1 text-xs text-slate-400">
+                          {exam.code}
+                          {exam.subject ? ` · ${exam.subject}` : ""}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
+                          <span className="flex items-center gap-1">
+                            <CalendarDays size={13} />
+                            {formatDate(exam.startTime)}
+                          </span>
+
+                          <span className="flex items-center gap-1">
+                            <Clock3 size={13} />
+                            {formatTime(exam.startTime)}
+                          </span>
+
+                          <span className="flex items-center gap-1">
+                            <Clock3 size={13} />
+                            {exam.duration} min
+                          </span>
+
+                          <span className="flex items-center gap-1">
+                            <FileText size={13} />
+                            {exam.totalQuestions} Questions
+                          </span>
+
+                          <span className="flex items-center gap-1">
+                            <ClipboardList size={13} />
+                            {exam.totalMarks} Marks
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExam(exam)}
+                        className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                      >
+                        <Eye size={15} />
+                        View
+                      </button>
+
+                      {status === "Draft" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              router.push(
+                                `/teacher/create-exam?edit=${encodeURIComponent(exam.id)}`,
+                              )
+                            }
+                            className="flex h-9 items-center gap-2 rounded-lg bg-violet-50 px-3 text-xs font-semibold text-[#716bb0] transition hover:bg-violet-100"
+                          >
                             <Edit3 size={15} />
                             Edit
                           </button>
-                        )}
 
-                      </div>
-
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(exam)}
+                            disabled={deletingId === exam.id}
+                            className="flex h-9 items-center gap-2 rounded-lg bg-red-50 px-3 text-xs font-semibold text-red-600 transition hover:bg-red-100 disabled:opacity-50"
+                          >
+                            <Trash2 size={15} />
+                            {deletingId === exam.id
+                              ? "Deleting..."
+                              : "Delete"}
+                          </button>
+                        </>
+                      )}
                     </div>
-                  ))}
+                  </div>
+                );
+              })}
 
-                  {filteredExams.length === 0 && (
-                    <div className="py-[50px] text-center">
-                      <Search
-                        size={28}
-                        className="mx-auto text-[#aeb5c0]"
-                      />
+              {filteredExams.length === 0 && (
+                <div className="py-14 text-center">
+                  <Search
+                    size={28}
+                    className="mx-auto text-slate-300"
+                  />
 
-                      <h3 className="mt-[12px] text-[15px] font-semibold">
-                        No examinations found
-                      </h3>
+                  <h3 className="mt-3 text-sm font-semibold text-slate-700">
+                    No examinations found
+                  </h3>
 
-                      <p className="mt-[5px] text-[12px] text-[#8b94a3]">
-                        Try changing your search or filter.
-                      </p>
-                    </div>
-                  )}
-                </>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Try another search or create a new examination.
+                  </p>
+                </div>
               )}
+            </>
+          )}
+        </div>
+      </section>
 
+      {selectedExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
+          onClick={() => setSelectedExam(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-800">
+                  {selectedExam.title}
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  {selectedExam.code}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedExam(null)}
+                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100"
+                aria-label="Close exam details"
+              >
+                <X size={20} />
+              </button>
             </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              {[
+                ["Status", getStatus(selectedExam)],
+                ["Subject", selectedExam.subject || "—"],
+                ["Department", selectedExam.department || "—"],
+                ["Semester", selectedExam.semester || "—"],
+                ["Date", formatDate(selectedExam.startTime)],
+                ["Start time", formatTime(selectedExam.startTime)],
+                ["Duration", `${selectedExam.duration} minutes`],
+                ["Questions", String(selectedExam.totalQuestions)],
+                ["Total marks", String(selectedExam.totalMarks)],
+                [
+                  "Results",
+                  selectedExam.resultsPublished
+                    ? "Published"
+                    : "Not published",
+                ],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="rounded-xl bg-slate-50 p-3"
+                >
+                  <p className="text-[11px] text-slate-400">{label}</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-700">
+                    {value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {getStatus(selectedExam) === "Draft" && (
+              <button
+                type="button"
+                onClick={() =>
+                  router.push(
+                    `/teacher/create-exam?edit=${encodeURIComponent(selectedExam.id)}`,
+                  )
+                }
+                className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#716bb0] text-sm font-semibold text-white transition hover:bg-[#625c9f]"
+              >
+                <Edit3 size={16} />
+                Continue Editing Draft
+              </button>
+            )}
           </div>
-        </section>
-      </div>
-    </main>
+        </div>
+      )}
+    </TeacherLayout>
   );
 }
